@@ -8,6 +8,8 @@ from pathlib import Path
 from dempa_site.features.lineage import _events
 from dempa_site.features.relation_graph import GRAPH_SCRIPT_PATH
 from dempa_site.manifests.model import Paper
+from dempa_site.site.pages.paper import rendered_paper_page
+from dempa_site.site.cards import paper_card
 
 
 class ExplorationPrivacyTest(unittest.TestCase):
@@ -61,6 +63,22 @@ class ExplorationPrivacyTest(unittest.TestCase):
             }],
             "privacy_reviews": [],
         }
+
+    def test_revision_link_uses_public_notes_and_the_japanese_calendar_date(self) -> None:
+        value = self.paper_value()
+        value["corrections"] = [{
+            "kind": "correction", "recorded_at": "2026-07-27T16:00:00+00:00",
+            "summary": "終頁を修正", "anchor": "",
+        }]
+        paper = Paper.from_dict(value, Path("papers/2026-07-27-01/paper.json"))
+        for page in (rendered_paper_page(paper), paper_card(paper, "../", compact=True)):
+            self.assertIn('datetime="2026-07-28"', page)
+            self.assertLess(page.index(">PDFを読む<"), page.index("最終改訂"))
+            self.assertIn("#corrections-title", page)
+            self.assertNotIn(value["approved_changes"][0]["reason"], page)
+        detail = rendered_paper_page(paper)
+        self.assertLess(detail.index("終頁を修正"), detail.index("更新したファイル"))
+        self.assertIn("TeX原稿", detail)
 
     def test_lineage_does_not_publish_internal_approval_reason(self) -> None:
         private_reason = "公開用コピーから本名と本名名義サイトURLを含むコメント2行を削除"

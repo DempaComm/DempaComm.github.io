@@ -9,6 +9,7 @@ from dempa_site.config import BLOG_ONLY_KIND
 from dempa_site.catalog.search_terms import expanded_search_terms
 from dempa_site.files import compact_json
 from dempa_site.manifests.model import Paper
+from dempa_site.site.revisions import revision_link
 
 
 def has_pdf(manifest: Paper) -> bool:
@@ -18,16 +19,31 @@ def has_pdf(manifest: Paper) -> bool:
     return any(entry.path == "published.pdf" for entry in manifest.files)
 
 
+def has_matsushima_errata(paper: Paper) -> bool:
+    return paper.slug == "2026-11-08-01" and any(
+        entry.public and entry.path == "ERRATA.json" for entry in paper.files
+    )
+
+
+def reading_actions(manifest: Paper, prefix: str, *, compact: bool = False) -> list[str]:
+    links = []
+    if has_pdf(manifest):
+        css = "" if compact else ' class="primary-action"'
+        links.append(f'<a{css} href="{prefix}main.pdf">PDFを読む</a>')
+    revision = revision_link(manifest, prefix)
+    if revision:
+        links.append(revision)
+    if has_matsushima_errata(manifest):
+        links.append(f'<a href="{prefix}by-page/">原本の頁から誤植表を引く</a>')
+    return links
+
+
 def public_file_actions(
     manifest: Paper, prefix: str, indent: str
 ) -> list[str]:
     """Render PDF/source actions, making a source primary when no PDF exists."""
-    actions: list[str] = []
+    actions = [indent + link for link in reading_actions(manifest, prefix)]
     pdf_available = has_pdf(manifest)
-    if pdf_available:
-        actions.append(
-            f'{indent}<a class="primary-action" href="{prefix}main.pdf">PDFを読む</a>'
-        )
     for index, version in enumerate(manifest.html_versions):
         html_path = html.escape(version.path, quote=True)
         html_label = html.escape(version.label)
@@ -75,22 +91,19 @@ def tag_href(tag: str, prefix: str = "") -> str:
     return f"{prefix}tags/{quote(tag, safe='')}/"
 
 
+def paper_search_text(manifest: Paper) -> str:
+    terms = " ".join([manifest.title, manifest.summary, manifest.published_at_text[:10],
+                      *manifest.tags, *manifest.keywords])
+    return expanded_search_terms(terms).casefold()
+
+
 def paper_card(manifest: Paper, prefix: str = "", *, compact: bool = False) -> str:
     slug = html.escape(manifest["slug"], quote=True)
     title = html.escape(manifest["title"])
     summary = html.escape(manifest["summary"])
     published_date = str(manifest["published_at"])[:10]
     year = int(manifest["year"])
-    search_terms = " ".join(
-        [
-            manifest["title"],
-            manifest["summary"],
-            published_date,
-            *manifest["tags"],
-            *manifest["keywords"],
-        ]
-    )
-    search_attribute = html.escape(expanded_search_terms(search_terms).casefold(), quote=True)
+    search_attribute = html.escape(paper_search_text(manifest), quote=True)
     tags_attribute = html.escape(
         compact_json(manifest["tags"]), quote=True
     )
@@ -120,25 +133,23 @@ def paper_card(manifest: Paper, prefix: str = "", *, compact: bool = False) -> s
     )
     year_href = f"{prefix}archive/{year}/"
     if compact:
-        reading_actions = []
-        if has_pdf(manifest):
-            reading_actions.append(f'<a href="{prefix}papers/{slug}/main.pdf">PDFを読む</a>')
+        links = reading_actions(manifest, f"{prefix}papers/{slug}/", compact=True)
         if manifest.html_version is not None:
             version = manifest.html_version
-            reading_actions.append(
+            links.append(
                 f'<a href="{prefix}papers/{slug}/{html.escape(version.path, quote=True)}">'
                 f'{html.escape(version.label)}</a>'
             )
         if manifest.kind == BLOG_ONLY_KIND:
             original_action = original_article_action(manifest, "")
             if original_action:
-                reading_actions.append(original_action)
-        reading_actions.append(f'<a href="{prefix}papers/{slug}/">原稿・関連資料</a>')
+                links.append(original_action)
+        links.append(f'<a href="{prefix}papers/{slug}/">原稿・関連資料</a>')
         return f'''      <article class="paper-card" id="paper-{slug}" data-search="{search_attribute}" data-tags="{tags_attribute}" data-year="{year}">
         <div class="paper-meta"><time datetime="{published_date}">{published_date}</time><span>{html.escape(manifest.math_section or 'その他')}</span></div>
         <h3><a href="{prefix}papers/{slug}/">{title}</a></h3>
         <p>{summary}</p>
-        <nav class="compact-paper-actions" aria-label="{aria}">{' '.join(reading_actions)}</nav>
+        <nav class="compact-paper-actions" aria-label="{aria}">{' '.join(links)}</nav>
       </article>'''
     return f"""      <article class="paper-card" id="paper-{slug}" data-search="{search_attribute}" data-tags="{tags_attribute}" data-year="{year}">
         <div class="paper-meta">

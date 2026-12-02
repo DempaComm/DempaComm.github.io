@@ -6,6 +6,7 @@ from dempa_site.features.base import FunctionFeature, SiteFeature
 from dempa_site.features.explore import generate_explore
 from dempa_site.features.github_tools import generate_github_tools
 from dempa_site.features.kodama_nagami import generate_kodama_nagami, validate_kodama_nagami
+from dempa_site.features.matsushima_errata import generate_matsushima_errata
 from dempa_site.features.lineage import generate_lineage
 from dempa_site.features.reading_paths import (
     generate_reading_paths,
@@ -47,6 +48,11 @@ SITE_FEATURES: tuple[SiteFeature, ...] = (
     FunctionFeature(
         name="github-tools",
         generator=generate_github_tools,
+        required=True,
+    ),
+    FunctionFeature(
+        name="matsushima-errata",
+        generator=generate_matsushima_errata,
         required=True,
     ),
     FunctionFeature(

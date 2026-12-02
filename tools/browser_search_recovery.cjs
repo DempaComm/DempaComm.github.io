@@ -15,6 +15,7 @@ module.exports = async function checkSearchRecovery(page, go, width, report) {
       document.querySelector('#fulltext-status').textContent.includes('読み込めません'));
     await waitForFailure();
     assert.equal(requests, 1);
+    assert.match(await page.locator("#metadata-results li:visible").first().innerText(), /特殊な積分/);
     await page.locator('#fulltext-search-form button[type="submit"]').click();
     await waitForFailure();
     assert.equal(requests, 2, 'A failed retry must not prevent another network request');

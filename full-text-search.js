@@ -11,6 +11,35 @@ import {resultItem} from "./search-results.js";
   const archive = document.querySelector("#fulltext-archive-link");
   if (!form || !input || !status || !results) return;
 
+  const metadataPanel = document.querySelector("#metadata-matches");
+  const metadataStatus = document.querySelector("#metadata-status");
+  const metadataMore = document.querySelector("#metadata-more");
+  const catalog = [...document.querySelectorAll("#metadata-results li")].map(row => ({
+    row, text: row.dataset.search.normalize("NFKC").toLocaleLowerCase("ja"),
+  }));
+  let metadataExpanded = false;
+
+  function matchMetadata(query, expanded) {
+    if (!metadataPanel) return;
+    metadataExpanded = expanded;
+    metadataPanel.hidden = !query;
+    const words = query.toLocaleLowerCase("ja").split(/\s+/).filter(Boolean);
+    let count = 0;
+    for (const {row, text} of catalog) {
+      const match = words.length > 0 && words.every(word => text.includes(word));
+      if (match) count++;
+      row.hidden = !match || (!expanded && count > 5);
+    }
+    metadataMore.hidden = expanded || count <= 5;
+    metadataStatus.textContent = count + "件が一致" + (!expanded && count > 5 ? "（先頭5件を表示）" : "");
+  }
+
+  metadataMore?.addEventListener("click", () => {
+    matchMetadata(currentQuery, true);
+    metadataPanel.querySelectorAll("li:not([hidden]) a")[5]?.focus();
+    saveView();
+  });
+
   let request = 0;
   let matches = [];
   let shown = 0;
@@ -22,8 +51,9 @@ import {resultItem} from "./search-results.js";
     window.history.replaceState({
       ...window.history.state,
       fulltextSearch: {
-        query: currentQuery, shown, scrollX: window.scrollX, scrollY: window.scrollY,
+        query: currentQuery, shown, metadataExpanded, scrollX: window.scrollX, scrollY: window.scrollY,
         link: [...results.querySelectorAll("a")].indexOf(active),
+        metadataHref: active?.closest("#metadata-results") ? active.getAttribute("href") : "",
       },
     }, "");
   };
@@ -39,7 +69,7 @@ import {resultItem} from "./search-results.js";
       shown += entries.length;
       status.textContent = matches.length
         ? `${matches.length}件見つかりました。` + (shown < matches.length ? `先頭${shown}件を表示しています。` : "")
-        : "一致するHTML本文はありません。全原稿の題名・タグ検索もお試しください。";
+        : "一致するHTML本文はありません。";
       if (more) more.hidden = shown >= matches.length;
       if (focusNew) items[0]?.querySelector("h2 a")?.focus();
     } finally {
@@ -51,6 +81,7 @@ import {resultItem} from "./search-results.js";
     const token = ++request;
     const normalized = query.normalize("NFKC").trim();
     currentQuery = normalized;
+    matchMetadata(normalized, Boolean(saved?.metadataExpanded));
     ready = false;
     results.replaceChildren();
     matches = [];
@@ -78,7 +109,9 @@ import {resultItem} from "./search-results.js";
         requestAnimationFrame(() => {
           if (token !== request) return;
           const link = Number.isInteger(saved.link) ? [...results.querySelectorAll("a")][saved.link] : null;
-          link?.focus({preventScroll: true});
+          const metaLink = saved.metadataHref && [...(metadataPanel?.querySelectorAll("a") || [])]
+            .find(item => item.getAttribute("href") === saved.metadataHref);
+          (metaLink || link)?.focus({preventScroll: true});
           window.scrollTo(saved.scrollX || 0, saved.scrollY);
           ready = true;
         });

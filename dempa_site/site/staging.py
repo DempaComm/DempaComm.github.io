@@ -50,6 +50,7 @@ from dempa_site.site.rendering import (
 )
 from dempa_site.site.pages.archive import grouped_archive_years, rendered_archive_year_page
 from dempa_site.site.sitemap import rendered_sitemap
+from dempa_site.site.revisions import revision_link
 
 
 
@@ -209,7 +210,10 @@ def copy_public_files(context: StageContext) -> None:
             shutil.copy2(source_dir / relative, target)
             if entry.role == "derived-html":
                 target.write_text(
-                    rendered_public_html((source_dir / relative).read_text(encoding="utf-8")),
+                    rendered_public_html(
+                        (source_dir / relative).read_text(encoding="utf-8"),
+                        revision_link(paper, "../" * (len(relative.parts) - 1)),
+                    ),
                     encoding="utf-8",
                 )
         if paper.build.enabled:

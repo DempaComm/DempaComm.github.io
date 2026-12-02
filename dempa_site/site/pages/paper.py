@@ -15,6 +15,7 @@ from dempa_site.site.cards import (
     original_article_action,
     public_file_actions,
 )
+from dempa_site.site.revisions import public_revisions
 from dempa_site.site.layout import page_head, site_footer, site_header
 
 
@@ -58,17 +59,17 @@ def rendered_paper_page(manifest: Paper, reading_paths: Sequence[ReadingPath] = 
         else ""
     )
     correction_items = []
-    correction_labels = {"correction": "訂正", "addendum": "追記"}
-    for correction in sorted(manifest.corrections, key=lambda item: item.recorded_at):
-        label = correction_labels.get(correction.kind, "訂正・追記")
+    notes = public_revisions(manifest)
+    revision_heading = "改訂・訂正・追記" if any(note.label == "改訂" for note in notes) else "訂正・追記"
+    for note in notes:
         location = ""
-        if correction.anchor and manifest.html_version is not None:
-            href = f"{manifest.html_version.path}{correction.anchor}"
+        if note.anchor and manifest.html_version is not None:
+            href = f"{manifest.html_version.path}{note.anchor}"
             location = f' <a href="{html.escape(href, quote=True)}">該当箇所</a>'
+        date = note.date.date().isoformat()
         correction_items.append(
-            f"          <li><time datetime=\"{html.escape(correction.recorded_at, quote=True)}\">"
-            f"{html.escape(correction.recorded_at[:10])}</time> "
-            f"<strong>{label}</strong><p>{html.escape(correction.summary)}{location}</p></li>"
+            f'          <li><time datetime="{note.date.isoformat()}">{date}</time> '
+            f'<strong>{note.label}</strong><p>{html.escape(note.summary)}{location}</p></li>'
         )
     if correction_items:
         corrections = '<ol class="correction-list">\n' + "\n".join(correction_items) + "\n        </ol>"
@@ -149,7 +150,7 @@ def rendered_paper_page(manifest: Paper, reading_paths: Sequence[ReadingPath] = 
       </section>
       <section aria-labelledby="corrections-title">
         <p class="section-number">CORRECTIONS &amp; ADDENDA</p>
-        <h2 id="corrections-title">訂正・追記</h2>
+        <h2 id="corrections-title">{revision_heading}</h2>
         {corrections}
         <p class="correction-report"><a href="{issue_url}">訂正・追記の候補をGitHubで報告する <span aria-hidden="true">↗</span></a></p>
       </section>

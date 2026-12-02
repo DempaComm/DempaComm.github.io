@@ -18,7 +18,7 @@ const excerptNodes = (markup) => {
   return fragment;
 };
 
-const headingNodes = (markup) => {
+export const headingNodes = (markup) => {
   const template = document.createElement("template");
   template.innerHTML = markup;
   const fragment = document.createDocumentFragment();

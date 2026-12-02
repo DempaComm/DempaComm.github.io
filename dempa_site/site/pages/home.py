@@ -49,9 +49,9 @@ def rendered_home_page(selected: Sequence[tuple[Path, Paper]]) -> str:
 
   <main id="main-content">
     <section class="home-search" aria-label="記事を探す">
-      <form class="fulltext-search-form" role="search" action="archive/" method="get">
+      <form class="fulltext-search-form" role="search" action="search/" method="get">
         <label for="home-query">全{len(selected)}原稿を検索</label>
-        <div><input id="home-query" name="q" type="search" placeholder="題名・説明・タグ・キーワード"><button type="submit">検索</button></div>
+        <div><input id="home-query" name="q" type="search" placeholder="題名・タグ・本文に含まれる言葉"><button type="submit">検索</button></div>
       </form>
       <nav class="home-browse-links" aria-label="探し方を選ぶ">
         <a href="archive/">全原稿</a><a href="math/">数学記事総覧</a>

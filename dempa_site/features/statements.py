@@ -6,10 +6,10 @@ import html
 import re
 from dataclasses import asdict, dataclass
 from functools import lru_cache
-from html.parser import HTMLParser
 from pathlib import Path
 
 from dempa_site.catalog.metadata import SiteCatalog
+from dempa_site.features.statement_text import StatementParser, statement_body
 from dempa_site.features.exploration_common import rendered_exploration_page
 from dempa_site.files import write_json
 from dempa_site.manifests.model import Paper
@@ -49,6 +49,8 @@ class IndexedStatement:
     paper_title: str
     href: str
     source: str
+    text: str = ""
+    excerpt_html: str = ""
 
 
 def _kind_from_title(title: str, fallback: str = "") -> str:
@@ -61,72 +63,31 @@ def _kind_from_title(title: str, fallback: str = "") -> str:
     return fallback
 
 
-class _StatementParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.statements: list[tuple[str, str, str]] = []
-        self._candidate: tuple[str, str] | None = None
-        self._capturing_title = False
-        self._title_parts: list[str] = []
-
-    def handle_starttag(self, tag: str, attrs) -> None:
-        attributes = dict(attrs)
-        classes = set(attributes.get("class", "").split())
-        if tag == "div" and "ltx_theorem" in classes:
-            fallback = ""
-            for class_name in classes:
-                if class_name.startswith("ltx_theorem_"):
-                    fallback = _CLASS_KINDS.get(
-                        class_name.removeprefix("ltx_theorem_"), fallback
-                    )
-            self._candidate = (attributes.get("id", ""), fallback)
-        elif (
-            tag in {"h1", "h2", "h3", "h4", "h5", "h6"}
-            and self._candidate is not None
-            and "ltx_title_theorem" in classes
-        ):
-            self._capturing_title = True
-            self._title_parts = []
-
-    def handle_data(self, data: str) -> None:
-        if self._capturing_title:
-            self._title_parts.append(data)
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag not in {"h1", "h2", "h3", "h4", "h5", "h6"}:
-            return
-        if not self._capturing_title or self._candidate is None:
-            return
-        identifier, fallback = self._candidate
-        title = " ".join("".join(self._title_parts).split())
-        kind = _kind_from_title(title, fallback)
-        if identifier and title and kind in KIND_LABELS:
-            self.statements.append((identifier, kind, title))
-        self._candidate = None
-        self._capturing_title = False
-        self._title_parts = []
-
-
 def _automatic_statements(manifest_path: Path, paper: Paper) -> list[IndexedStatement]:
     version = paper.html_version
     if version is None:
         return []
-    source = manifest_path.parent / version.path
-    parser = _StatementParser()
-    parser.feed(source.read_text(encoding="utf-8"))
-    base = f"../papers/{paper.slug}/{version.path}"
-    return [
-        IndexedStatement(
-            identifier=identifier,
-            kind=kind,
-            title=title,
-            paper_slug=paper.slug,
-            paper_title=paper.title,
-            href=f"{base}#{identifier}",
-            source="automatic",
-        )
-        for identifier, kind, title in parser.statements
-    ]
+    parser = StatementParser()
+    parser.feed((manifest_path.parent / version.path).read_text(encoding="utf-8"))
+    parser.close()
+    result = []
+    for node in parser.trees:
+        heading = next((child for child in node if "ltx_title_theorem" in child.get("class", "").split()), None)
+        if heading is None or not node.get("id"):
+            continue
+        title = " ".join("".join(heading.itertext()).split())
+        fallback = ""
+        for name in node.get("class", "").split():
+            if name.startswith("ltx_theorem_"):
+                fallback = _CLASS_KINDS.get(name.removeprefix("ltx_theorem_"), fallback)
+        kind = _kind_from_title(title, fallback)
+        text, excerpt = statement_body(node)
+        result.append(IndexedStatement(
+            identifier=node.get("id"), kind=kind, title=title, paper_slug=paper.slug,
+            paper_title=paper.title, href=f"../papers/{paper.slug}/{version.path}#{node.get('id')}",
+            source="automatic", text=text, excerpt_html=excerpt,
+        ))
+    return result
 
 
 @lru_cache(maxsize=8)
@@ -134,7 +95,7 @@ def indexed_statements(catalog: SiteCatalog) -> tuple[IndexedStatement, ...]:
     """Combine LaTeXML extraction with explicit manifest overrides."""
     result: list[IndexedStatement] = []
     for manifest_path, paper in catalog.selected:
-        by_id = {
+        extracted = {
             item.identifier: item
             for item in _automatic_statements(manifest_path, paper)
         }
@@ -142,11 +103,13 @@ def indexed_statements(catalog: SiteCatalog) -> tuple[IndexedStatement, ...]:
         base = f"../papers/{paper.slug}/"
         if version is not None:
             base += version.path
+        by_id = {key: value for key, value in extracted.items() if value.kind in KIND_LABELS}
         for statement in paper.statements:
             if statement.kind not in KIND_LABELS:
                 continue
             anchor = statement.anchor
             href = anchor if anchor.startswith(("/", "http://", "https://")) else base + anchor
+            original = extracted.get(anchor.removeprefix("#"))
             by_id[statement.identifier] = IndexedStatement(
                 identifier=statement.identifier,
                 kind=statement.kind,
@@ -155,6 +118,8 @@ def indexed_statements(catalog: SiteCatalog) -> tuple[IndexedStatement, ...]:
                 paper_title=paper.title,
                 href=href,
                 source="manual",
+                text=original.text if original else "",
+                excerpt_html=original.excerpt_html if original else "",
             )
         if "反例" in paper.tags and not any(
             item.kind == "counterexample" for item in by_id.values()
@@ -190,8 +155,10 @@ def _render_statement(item: IndexedStatement, prefix: str) -> str:
     href = item.href
     if href.startswith("../"):
         href = prefix + href.removeprefix("../")
+    excerpt = f'<p class="statement-excerpt">{item.excerpt_html}</p>' if item.excerpt_html else ""
     return f"""        <li id="statement-{html.escape(item.paper_slug, quote=True)}-{html.escape(item.identifier, quote=True)}" data-kind="{item.kind}" data-year="{item.paper_slug[:4]}" data-paper="{html.escape(item.paper_slug, quote=True)}">
           <a href="{html.escape(href, quote=True)}">{html.escape(item.title)}</a>
+          {excerpt}
           <span><a href="{prefix}papers/{html.escape(item.paper_slug, quote=True)}/">{html.escape(item.paper_title)}</a> · {source}</span>
         </li>"""
 
@@ -240,7 +207,7 @@ def _filter_panel(
         <p>このページに含まれる項目を絞り込みます。</p>
       </div>
       <form id="statement-filter" class="statement-filter" role="search">
-        <label>検索語<input id="statement-query" type="search" placeholder="定理名・原稿名"></label>
+        <label>検索語<input id="statement-query" type="search" placeholder="名前・主張の冒頭・原稿名"></label>
         {kind_control}
         {year_control}
         <label>原稿<select id="statement-paper"><option value="">すべて</option>{paper_options}</select></label>
@@ -269,7 +236,18 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
         )
         for year in years
     )
-    body = f"""    <section data-statement-directory aria-labelledby="statement-kind-title">
+    body = f"""    <section class="statement-filter-panel" aria-labelledby="lookup-title">
+      <h2 id="lookup-title">すべての種類から探す</h2>
+      <form id="statement-lookup" class="fulltext-search-form" role="search">
+        <label for="lookup-query">名前・主張に含まれる言葉・原稿名</label>
+        <div><input id="lookup-query" type="search" name="q" placeholder="例：ウリゾーンの補題"><button>検索</button></div>
+      </form>
+      <p id="lookup-status" role="status" aria-live="polite"></p>
+      <ol id="lookup-results" class="statement-list" hidden></ol>
+      <button type="button" id="lookup-more" class="more-results" hidden>さらに20件表示</button>
+      <noscript>種類別・公開年別の索引から各項目を読めます。</noscript>
+    </section>
+    <section data-statement-directory aria-labelledby="statement-kind-title">
       <div class="section-heading"><h2 id="statement-kind-title">種類から選ぶ</h2><p>定理・定義・命題・補題・系・反例ごとの索引です。</p></div>
       <div class="explore-grid statement-shortcuts">{kind_cards}</div>
     </section>
@@ -278,7 +256,8 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
       <div class="explore-grid statement-year-directory">{year_cards}</div>
     </section>
     <section><p>LaTeXMLの主HTML版から自動抽出し、必要な項目は原稿メタデータで補正しています。</p></section>
-    <script src="../statements.js" defer></script>"""
+    <script src="../statements.js" defer></script>
+    <script src="../statement-lookup.js" type="module"></script>"""
     target = output / "statements"
     target.mkdir(parents=True)
     (target / "index.html").write_text(

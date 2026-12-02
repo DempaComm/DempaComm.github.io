@@ -20,6 +20,7 @@ PACKAGE_SCRIPTS = {
     "discovery.js": "discovery.js",
     "search-engine.js": "search_engine.js",
     "search-results.js": "search_results.js",
+    "statement-lookup.js": "statement_lookup.js",
 }
 
 

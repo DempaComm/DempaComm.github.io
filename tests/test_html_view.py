@@ -28,6 +28,13 @@ class PublicHTMLViewTest(unittest.TestCase):
         self.assertIn('<p>日本語の本文。<span class="math-scroll math-inline" tabindex="-1">', result)
         self.assertIn('</span>が成り立つ。</p>', result)
 
+    def test_revision_link_is_inserted_only_beside_the_reader_pdf(self) -> None:
+        link = '<a href="../#corrections-title">変更点</a>'
+        banner = '<nav aria-label="HTML版の案内"><a href="../main.pdf">PDFを読む</a></nav>'
+        body = '<p><a href="source.pdf">文献</a></p>'
+        result = rendered_public_html(banner + body, revision_link=link)
+        self.assertEqual(banner.replace("</nav>", " " + link + "</nav>") + body, result)
+
     def test_nested_equation_tables_have_one_keyboard_scroll_region(self) -> None:
         table = ('<table class="ltx_equationgroup"><tr><td><table class="ltx_equation">'
                  '<tr><td><math display="block"><mi>x</mi></math></td></tr>'

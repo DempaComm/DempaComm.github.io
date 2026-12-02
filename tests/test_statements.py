@@ -9,6 +9,7 @@ from unittest.mock import patch
 from dempa_site.catalog.metadata import collect_metadata
 from dempa_site.features import statements as statements_feature
 from dempa_site.features.statements import generate_statements, indexed_statements
+from dempa_site.features.statement_text import StatementParser, statement_body
 from dempa_site.features.paper_capabilities import paper_capabilities
 from dempa_site.manifests.model import Paper
 
@@ -74,6 +75,23 @@ class StatementIndexTest(unittest.TestCase):
         paper = Paper.from_dict(value, manifest_path)
         return collect_metadata([(manifest_path, paper)])
 
+    def test_searchable_claim_excludes_proof_note_and_neighbours(self) -> None:
+        parser = StatementParser()
+        parser.feed("""<div class="ltx_theorem"><h6 class="ltx_title_theorem">定理 1</h6>
+        <p>式<math alttext="x^2"><msup id="m1"><mi>x</mi><mn>2</mn></msup></math>
+        と参照<math><mtext><a href="#ex"><span>(1)</span></a></mtext></math>を得る．
+        <span class="ltx_note">脚注の語</span>次の文も検索できる。</p>
+        <div class="ltx_proof">証明の語</div></div><p>次の原稿</p>""")
+        text, excerpt = statement_body(parser.trees[0])
+        self.assertIn("次の文も検索できる", text)
+        for word in ("定理 1", "脚注の語", "証明の語", "次の原稿"):
+            self.assertNotIn(word, text)
+        self.assertIn("<msup>", excerpt)
+        self.assertIn("<mtext>(1)</mtext>", excerpt)
+        self.assertNotIn('href="#ex"', excerpt)
+        self.assertNotIn('id="m1"', excerpt)
+        self.assertNotIn("次の文", excerpt)
+
     def test_extracts_six_kinds_and_applies_manual_override(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             catalog = self.prepared_catalog(Path(temporary))
@@ -117,7 +135,12 @@ class StatementIndexTest(unittest.TestCase):
         self.assertIn('href="kinds/corollary/"', rendered)
         self.assertIn('href="kinds/theorem/"', rendered)
         self.assertIn('href="years/2026/"', rendered)
-        self.assertNotIn('class="statement-list"', rendered)
+        self.assertIn('id="statement-lookup"', rendered)
+        self.assertIn('id="lookup-results" class="statement-list" hidden></ol>', rendered)
+        self.assertNotIn('data-kind="theorem"', rendered)
+        first = next(item for item in data["statements"] if item["identifier"] == "Thm1")
+        self.assertEqual("本文", first["text"])
+        self.assertEqual("本文", first["excerpt_html"])
         self.assertIn("../../../papers/2026-07-28-01/html/index.html#Thm1", theorem_page)
         self.assertIn('id="statement-filter"', theorem_page)
         self.assertIn('data-kind="theorem"', theorem_page)

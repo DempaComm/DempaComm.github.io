@@ -38,6 +38,7 @@ class StagingPipelineTest(unittest.TestCase):
         "statements",
         "github-tools",
         "kodama-nagami",
+        "matsushima-errata",
     }
 
     def setUp(self) -> None:
