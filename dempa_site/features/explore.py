@@ -35,7 +35,7 @@ def generate_explore(catalog: SiteCatalog, output: Path) -> None:
         <a class="explore-card" href="../statements/">
           <span class="section-number">STATEMENTS</span>
           <strong>定理等の索引</strong>
-          <span>定理、定義、命題、反例をLaTeXML HTML版の該当箇所から探します。</span>
+          <span>定理・反例・予想・問題など12種類の記述を、主張の全文から探します。</span>
         </a>
       </div>
     </section>"""

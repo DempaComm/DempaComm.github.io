@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import json
 import re
 from dataclasses import asdict, dataclass
 from functools import lru_cache
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from dempa_site.catalog.metadata import SiteCatalog
 from dempa_site.features.statement_text import StatementParser, statement_body
-from dempa_site.features.exploration_common import rendered_exploration_page
+from dempa_site.features.exploration_common import rendered_exploration_page, repository_root
 from dempa_site.features.proof_comparisons import proof_comparisons
 from dempa_site.files import write_json
 from dempa_site.manifests.model import Paper
@@ -23,6 +24,12 @@ KIND_LABELS = {
     "lemma": "補題",
     "corollary": "系",
     "counterexample": "反例",
+    "fact": "事実",
+    "example": "例",
+    "remark": "注意",
+    "construction": "構成",
+    "conjecture": "予想",
+    "problem": "問題",
 }
 KIND_ORDER = tuple(KIND_LABELS)
 _CLASS_KINDS = {
@@ -91,10 +98,40 @@ def _automatic_statements(manifest_path: Path, paper: Paper) -> list[IndexedStat
     return result
 
 
+def _counterexamples(catalog: SiteCatalog) -> dict[str, list[IndexedStatement]]:
+    if not catalog.selected:
+        return {}
+    path = repository_root(catalog) / "content/counterexamples.json"
+    if not path.is_file():
+        return {}
+    papers = {paper.slug: paper for _, paper in catalog.selected}
+    guides: dict[str, list[IndexedStatement]] = {}
+    seen = set()
+    for row in json.loads(path.read_text(encoding="utf-8")):
+        slug, anchor, source = row["slug"], row["anchor"], row["source"]
+        if slug not in papers or (slug, anchor) in seen:
+            raise ValueError(f"反例案内の原稿または重複を確認してください：{slug}#{anchor}")
+        seen.add((slug, anchor))
+        paper = papers[slug]
+        if source == "original" and not anchor and paper.original_url.startswith("https://"):
+            href = paper.original_url
+        elif source in {"guide", "supplement"} and paper.html_version and re.fullmatch(r"[\w.-]+", anchor):
+            href = f"../papers/{slug}/{paper.html_version.path}#{anchor}"
+        else:
+            raise ValueError(f"反例案内の参照先を確認してください：{slug}#{anchor}")
+        guides.setdefault(slug, []).append(IndexedStatement(
+            identifier="counterexample-" + (anchor or "original"), kind="counterexample",
+            title=row["title"], paper_slug=slug, paper_title=paper.title, href=href,
+            source=source, text=row["text"], excerpt_html=html.escape(row["text"]),
+        ))
+    return guides
+
+
 @lru_cache(maxsize=8)
 def indexed_statements(catalog: SiteCatalog) -> tuple[IndexedStatement, ...]:
     """Combine LaTeXML extraction with explicit manifest overrides."""
     result: list[IndexedStatement] = []
+    guides = _counterexamples(catalog)
     for manifest_path, paper in catalog.selected:
         extracted = {
             item.identifier: item
@@ -122,6 +159,8 @@ def indexed_statements(catalog: SiteCatalog) -> tuple[IndexedStatement, ...]:
                 text=original.text if original else "",
                 excerpt_html=original.excerpt_html if original else "",
             )
+        for guide in guides.get(paper.slug, []):
+            by_id[guide.identifier] = guide
         if "反例" in paper.tags and not any(
             item.kind == "counterexample" for item in by_id.values()
         ):
@@ -146,6 +185,9 @@ def _render_statement(item: IndexedStatement, prefix: str, comparison: str) -> s
         "manual": "手動登録",
         "automatic": "HTMLから抽出",
         "tag": "反例タグから補完",
+        "guide": "反例の解説",
+        "original": "元記事（はてなブログ）",
+        "supplement": "索引での補足・本文の定義へ",
     }
     source = source_labels[item.source]
     href = item.href
@@ -154,7 +196,7 @@ def _render_statement(item: IndexedStatement, prefix: str, comparison: str) -> s
     excerpt = f'<p class="statement-excerpt">{item.excerpt_html}</p>' if item.excerpt_html else ""
     compare_link = f' · <a href="{comparison}">証明を読み比べる</a>' if comparison else ""
     return f"""        <li id="statement-{html.escape(item.paper_slug, quote=True)}-{html.escape(item.identifier, quote=True)}" data-kind="{item.kind}" data-year="{item.paper_slug[:4]}" data-paper="{html.escape(item.paper_slug, quote=True)}">
-          <a href="{html.escape(href, quote=True)}">{html.escape(item.title)}</a>
+          <a href="{html.escape(href, quote=True)}" data-claim="{html.escape(item.text, quote=True)}">{html.escape(item.title)}</a>
           {excerpt}
           <span><a href="{prefix}papers/{html.escape(item.paper_slug, quote=True)}/">{html.escape(item.paper_title)}</a> · {source}{compare_link}</span>
         </li>"""
@@ -205,7 +247,7 @@ def _filter_panel(
         <p>このページに含まれる項目を絞り込みます。</p>
       </div>
       <form id="statement-filter" class="statement-filter" role="search">
-        <label>検索語<input id="statement-query" type="search" placeholder="名前・主張の冒頭・原稿名"></label>
+        <label>検索語<input id="statement-query" type="search" placeholder="名前・主張の全文・原稿名"></label>
         {kind_control}
         {year_control}
         <label>原稿<select id="statement-paper"><option value="">すべて</option>{paper_options}</select></label>
@@ -249,7 +291,7 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
       {jump}
     </section>
     <section data-statement-directory aria-labelledby="statement-kind-title">
-      <div class="section-heading"><h2 id="statement-kind-title">種類から選ぶ</h2><p>定理・定義・命題・補題・系・反例ごとの索引です。</p></div>
+      <div class="section-heading"><h2 id="statement-kind-title">種類から選ぶ</h2><p>主張の全文を{len(KIND_LABELS)}種類に分けて検索できます。</p></div>
       <div class="explore-grid statement-shortcuts">{kind_cards}</div>
     </section>
     <section aria-labelledby="statement-year-title">
@@ -257,14 +299,14 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
       <div class="explore-grid statement-year-directory">{year_cards}</div>
     </section>
     {comparisons.directory}
-    <section><p>LaTeXMLの主HTML版から自動抽出し、必要な項目は原稿メタデータで補正しています。</p></section>
+    <section><p>原稿の主HTML版から見出しと主張を抽出しています。反例には、成り立たない主張と構成の説明を添え、元記事への案内や索引で補った例を区別しました。</p></section>
     <script src="../statements.js" type="module"></script>
     <script src="../statement-lookup.js" type="module"></script>"""
     target = output / "statements"
     target.mkdir(parents=True)
     (target / "index.html").write_text(
         rendered_exploration_page(
-            title="定理・定義・命題・補題・系・反例索引",
+            title="定理・定義・反例などの索引",
             eyebrow="MATHEMATICAL STATEMENTS",
             description=f"{len(statements)}件の数学的記述を、種類と原稿からたどります。",
             canonical_path="/statements/",

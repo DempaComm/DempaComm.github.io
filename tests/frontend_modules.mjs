@@ -6,7 +6,21 @@ const load = path => import(new URL(path, base));
 // Importing every leaf also checks named exports and relative public module paths.
 for (const path of ['graph/graph-dom.js', 'graph/graph-inspector.js', 'graph/graph-view.js',
   'search-engine.js', 'search-results.js', 'material-search.js']) await load(path);
-const {searchKey, bodyQueries} = await load('search-terms.js');
+const {searchKey, bodyQueries, queryTerms} = await load('search-terms.js');
+const matches = (query, text) => queryTerms(query).every(term => term.test(searchKey(text)));
+for (const query of ['４ページ', '4 頁', 'p. 4']) {
+  assert(matches(query, '原本4頁'));
+  assert(!matches(query, '原本44頁・104頁'));
+}
+for (const query of ['定理4.2', '定理 ４．２', 'Theorem 4.2']) {
+  assert(matches(query, 'Theorem 4.2 (領域不変性定理).'));
+  assert(matches(query, '定理 4.2'));
+  assert(!matches(query, '定理 4.20'));
+  assert(!matches(query, '定理 4.2.1'));
+}
+const {statementEntry} = await load('statement-search.js');
+const entry = statementEntry({title: '例 7.2', paper_title: 'Urysohn', text: '仮定。後半で等長埋め込みを扱う。'});
+assert(matches('ウリゾーン 等長埋め込み', entry.search));
 assert.equal(searchKey('Ｕｒｙｓｏｈｎの補題'), searchKey('ウリゾーンの補題'));
 assert.equal(searchKey('ティーチェの拡張定理'), searchKey('Tietzeの拡張定理'));
 assert.equal(searchKey('ティーツェ'), searchKey('Tietze'));
@@ -20,6 +34,7 @@ const data = {tags: [{name: '位相'}], years: [2026]};
 const nodes = new Map([['paper', {}]]), groups = new Map([['topology', {}]]);
 const read = value => readOptions(value, data, nodes, groups);
 assert.deepEqual(read(''), defaults);
+assert.deepEqual(read('?citations=1'), {...defaults, citations: true});
 assert.deepEqual(read('?paper=missing&group=missing&tag=missing&year=1900&content=missing'), defaults);
 const filters = {...defaults, q: '距離 空間', tag: '位相', paper: 'paper', group: 'topology', year: '2026',
   content: 'html', tags: false, paths: false, depth: 2, labels: 'all', spacing: 160};

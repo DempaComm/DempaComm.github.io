@@ -69,7 +69,12 @@ async function start() {
     for (const key of ["q", "tag", "year", "content", "labels", "spacing"]) {
       $(key === "q" ? "graph-query" : `graph-${key}`).value = options[key];
     }
-    for (const key of ["tags", "paths", "explicit", "orphans"]) $(`graph-${key}`).checked = options[key];
+    $("graph-citations").checked = options.citations;
+    for (const key of ["tags", "paths", "explicit", "orphans"]) {
+      const input = $("graph-" + key);
+      input.checked = !options.citations && options[key];
+      input.disabled = options.citations;
+    }
     document.querySelectorAll("[data-graph-group]").forEach(element => {
       element.setAttribute("aria-pressed", String(options.group === element.dataset.graphGroup));
     });
@@ -137,7 +142,7 @@ async function start() {
     frame = requestAnimationFrame(tick);
   }
   function showInspector(focus = false) {
-    renderInspector({inspector, svg, data, byId, groups, options, selected, nodeElements}, {
+    renderInspector({inspector, svg, data, byId, groups, options, selected, nodeElements, edgeElements}, {
       clearSelection: () => { selected = ""; showInspector(); highlight(); svg.focus({preventScroll: true}); saveSoon(); },
       filterTag: tag => { options.tag = tag; options.paper = ""; change(true); },
       setDepth: value => { options.depth = value; change(true); },
@@ -185,9 +190,19 @@ async function start() {
     svg.replaceChildren(); nodeElements = new Map(); edgeElements = [];
     const lines = makeSvg("g", {class: "graph-links", "aria-hidden": "true"});
     const dots = makeSvg("g", {class: "graph-nodes"});
+    if (options.citations) {
+      const marker = makeSvg("marker", {id: "citation-arrow", markerUnits: "userSpaceOnUse",
+        viewBox: "0 0 18 10", refX: 18, refY: 5, orient: "auto"});
+      marker.append(makeSvg("path", {d: "M0 1 L9 5 L0 9 Z", fill: "#efbd77"}));
+      const defs = makeSvg("defs");
+      defs.append(marker);
+      svg.append(defs);
+    }
     graph.edges.forEach(edge => {
-      const kind = options.explicit && edge.explicit.length ? "explicit" : options.paths && edge.reading_paths.length ? "paths" : "tags";
-      const element = makeSvg("line", {class: `graph-connection ${kind}`, "vector-effect": "non-scaling-stroke"});
+      const kind = options.citations ? "citation" : options.explicit && edge.explicit.length
+        ? "explicit" : options.paths && edge.reading_paths.length ? "paths" : "tags";
+      const element = makeSvg("line", {class: "graph-connection " + kind, "vector-effect": "non-scaling-stroke"});
+      if (options.citations) element.setAttribute("marker-end", "url(#citation-arrow)");
       lines.append(element); edgeElements.push({element, edge});
     });
     if (!graph.nodes.some(node => node.slug === keyboardSlug)) keyboardSlug = selected || graph.nodes[0]?.slug;
@@ -217,6 +232,7 @@ async function start() {
     });
     $("graph-count").textContent = `${graph.nodes.length} / ${data.nodes.length} 原稿 · ${graph.edges.length} つながり`;
     $("graph-list-count").textContent = `${graph.nodes.length}件`;
+    if (options.citations) $("graph-count").textContent = graph.nodes.length + "原稿 · 引用 " + graph.edges.length + "件";
     $("graph-empty").hidden = Boolean(graph.nodes.length);
     synchronizeControls();
     fitted = fitView(layout.points, aspect());
@@ -246,7 +262,7 @@ async function start() {
     searchTimer = setTimeout(change, 160);
   });
   for (const key of ["tag", "year", "content"]) $(`graph-${key}`).addEventListener("change", event => { options[key] = event.target.value; change(); });
-  for (const key of ["tags", "paths", "explicit", "orphans"]) $(`graph-${key}`).addEventListener("change", event => { options[key] = event.target.checked; change(); });
+  for (const key of ["tags", "paths", "explicit", "orphans", "citations"]) $("graph-" + key).addEventListener("change", event => { options[key] = event.target.checked; change(); });
   $("graph-labels").addEventListener("change", event => { options.labels = event.target.value; updateUrl(); paintLabels(); saveSoon(); });
   $("graph-spacing").addEventListener("change", event => { options.spacing = Number(event.target.value); change(); });
   $("graph-reset").addEventListener("click", reset);

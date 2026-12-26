@@ -7,11 +7,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from dempa_site.features.relation_graph import _graph_data, _tag_connections
+from dempa_site.features.citations import citation_edges, rendered_citations
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,6 +26,30 @@ def paper(index: int, tags: tuple[str, ...] = ("数学", "位相空間", "距離
 
 
 class RelationGraphTest(unittest.TestCase):
+    def test_citations_require_an_exact_bibliography_url_and_preserve_direction(self):
+        source, target, absent = [paper(i) for i in range(3)]
+        url = "https://concious4410.hatenablog.com/entry/2023/06/20/"
+        source.original_url, target.original_url, absent.original_url = [url + str(i) for i in range(3)]
+        source.html_version = SimpleNamespace(path="html/index.html")
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = Path(folder) / "paper.json"
+            (manifest.parent / "html").mkdir()
+            (manifest.parent / source.html_version.path).write_text(f"""
+                <div id="p3"><p><a href="#bib.1">1</a> {absent.original_url}</p></div>
+                <li id="bib.1" class="ltx_bibitem"><span>{target.original_url}.</span></li>
+                <li id="bib.2" class="ltx_bibitem"><a href="{target.original_url}">link</a></li>
+                <li id="bib.3" class="ltx_bibitem">{absent.original_url}23 {source.original_url}</li>
+            """, encoding="utf-8")
+            catalog = SimpleNamespace(selected=[(manifest, item) for item in (source, target, absent)])
+            edge, = citation_edges(catalog)
+            self.assertEqual((source.slug, target.slug), (edge["source"], edge["target"]))
+            self.assertEqual(2, len(edge["bibliography"]))
+            self.assertEqual(["/papers/paper-00/html/index.html#p3"], edge["passages"])
+            pages = rendered_citations(catalog)
+            self.assertIn("この原稿が引用した原稿", pages[source.slug])
+            self.assertIn("この原稿を引用した原稿", pages[target.slug])
+            self.assertNotIn(absent.slug, pages)
+
     def test_tag_suggestions_are_sparse_and_never_invent_tags(self):
         papers = [paper(index) for index in range(20)] + [paper(20, ("数学", "雑談"))]
         counts = Counter(tag for item in papers for tag in item.tags)

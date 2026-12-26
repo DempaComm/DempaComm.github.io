@@ -273,7 +273,7 @@ def generate_kodama_nagami(catalog, output: Path) -> None:
             description="本書の学習・照合に役立つ，根拠と留保を付けた参考文献案内．書誌・本文との対応・あとがきの指定をたどれる．",
             canonical_path="/kodama-nagami/" + (slug + "/" if slug else ""),
             body=body, prefix="../../" if nested else "../", body_class="kn-page", current_navigation="",
-            extra_head=f'  <link rel="stylesheet" href="{asset_prefix}bibliography.css">\n  <script src="{asset_prefix}bibliography.js" defer></script>\n',
+            extra_head=f'  <link rel="stylesheet" href="{asset_prefix}bibliography.css">\n  <script src="{asset_prefix}bibliography.js" type="module"></script>\n',
         ), encoding="utf-8")
     index.write(target)
     for name in ("bibliography.json", "kodama-nagami.bib"):

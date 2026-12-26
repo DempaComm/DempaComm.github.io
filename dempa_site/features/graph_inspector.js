@@ -2,6 +2,7 @@ import {activeEdges} from "./graph-model.js";
 import {html, makeSvg, button, link} from "./graph-dom.js";
 
 const relationText = (edge, options, slug) => {
+  if (options.citations) return edge.source === slug ? "→ この原稿が引用" : "← この原稿を引用";
   const parts = [];
   if (options.explicit && edge.explicit.length) parts.push(edge.descriptions?.[slug] || "明示された関係");
   if (options.paths && edge.reading_paths.length) parts.push("読書経路");
@@ -22,10 +23,11 @@ export function renderInspector(state, on, focus = false) {
       html("h2", "", "点の向こうに、\n次の原稿。"),
       html("p", "", "気になる点を選ぶと、原稿の概要と関連する原稿がここに現れます。"));
     const counts = html("div", "graph-welcome-counts");
-    const nodeCount = html("span"); nodeCount.append(html("strong", "", String(data.nodes.length)), "原稿");
-    const edgeCount = html("span"); edgeCount.append(html("strong", "", String(data.edges.length)), "つながり");
+    const nodeCount = html("span"); nodeCount.append(html("strong", "", String(nodeElements.size)), "原稿");
+    const edgeCount = html("span"); edgeCount.append(html("strong", "", String(state.edgeElements.length)), options.citations ? "引用" : "つながり");
     counts.append(nodeCount, edgeCount); welcome.append(counts);
     const hint = html("p", "graph-small", "色は数学の分野、点の大きさは表示中のつながりの数を表します。");
+    if (options.citations) hint.textContent = "矢印は引用した原稿から引用された原稿に向かいます。点を選ぶと参考文献と引用箇所を開けます。";
     inspector.append(welcome, hint);
     return;
   }
@@ -64,7 +66,8 @@ export function renderInspector(state, on, focus = false) {
     node.reading_paths.forEach(path => paths.append(link(`${path.title} ↗`, `../reading-paths/${encodeURIComponent(path.slug)}/`)));
     inspector.append(paths);
   }
-  const related = activeEdges(data.edges, options).filter(edge => edge.source === node.slug || edge.target === node.slug)
+  const connections = options.citations ? data.citations : activeEdges(data.edges, options);
+  const related = connections.filter(edge => edge.source === node.slug || edge.target === node.slug)
     .sort((a, b) => b.weight - a.weight || a.source.localeCompare(b.source));
   const section = html("div", "graph-related");
   section.append(html("h3", "", `つながる原稿 · ${related.length}`));
@@ -78,6 +81,13 @@ export function renderInspector(state, on, focus = false) {
     });
     item.append(html("span", "", target.title), html("small", "", relationText(edge, options, node.slug)));
     section.append(item);
+    if (options.citations) {
+      const evidence = html("div", "graph-evidence");
+      for (const [key, title] of [["bibliography", "参考文献"], ["passages", "引用箇所"]]) {
+        edge[key].forEach((href, i) => evidence.append(link(title + (edge[key].length > 1 ? i + 1 : ""), href)));
+      }
+      section.append(evidence);
+    }
   });
   inspector.append(section, button("関係図に戻る ↑", on.returnToGraph, "graph-return"));
   if (focus) heading.focus({preventScroll: true});

@@ -31,17 +31,27 @@ module.exports = async function checkBibliography(page, go, width, output, repor
   const reference = '#ref-Morita1970Completions';
   await go(`/kodama-nagami/references/${reference}`);
   assert(await page.locator(`${reference} details`).evaluate(details => details.open));
-  await query.fill('Urysohn');
-  assert.equal(await visible(), 6);
+  // The shared dictionary also finds the spelling "Uryson" in the note to
+  // Arhangelskii (1966). Check the actual set across spelling and navigation.
+  const urysohn = ['ref-AlexandroffUrysohn1923', 'ref-AlexandroffUrysohn1924Topology',
+    'ref-Arhangelskii1966Mappings', 'ref-Urysohn1925Metrization', 'ref-Urysohn1925Normal',
+    'ref-Alexandroff1924LocalCompact', 'ref-Arhangelskii1967KSpacesAbstract'].sort();
+  const matchedReferences = () => page.locator('[data-kn-item]:visible').evaluateAll(cards =>
+    cards.map(card => card.id).sort());
+  for (const spelling of ['Uryson', 'ウリゾーン', 'Urysohn']) {
+    await query.fill(spelling);
+    assert.deepEqual(await matchedReferences(), urysohn);
+    assert.match(await page.locator('#ref-Arhangelskii1966Mappings .kn-matches').innerText(), /Uryson/);
+  }
   assert.equal(new URL(page.url()).hash, '');
   await page.reload();
   assert.equal(await query.inputValue(), 'Urysohn');
-  assert.equal(await visible(), 6);
+  assert.deepEqual(await matchedReferences(), urysohn);
   // Previously copied URLs may still contain a stale fragment: explicit search
   // conditions must also win when opening one of those URLs directly.
   await go(`/kodama-nagami/references/?q=Urysohn${reference}`);
   assert.equal(await query.inputValue(), 'Urysohn');
-  assert.equal(await visible(), 6);
+  assert.deepEqual(await matchedReferences(), urysohn);
   report.checks.push(`${width}: bibliography search survives reload and a stale anchor`);
 
   const originalDetails = await page.locator('[data-kn-item]').evaluateAll(cards =>

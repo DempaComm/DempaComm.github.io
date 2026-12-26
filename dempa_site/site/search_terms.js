@@ -11,11 +11,37 @@ const pattern = [...groups.keys()].sort((a, b) => b.length - a.length).map(term 
 const names = new RegExp(pattern, "gu");
 
 // Replace within the phrase, so that "Urysohnの補題" remains a single query.
-export const searchKey = text => fold(text).replace(names, term => groups.get(term)[0]);
+const labels = {
+  theorem: "定理", definition: "定義", lemma: "補題", proposition: "命題", corollary: "系",
+  counterexample: "反例", fact: "事実", example: "例", remark: "注意", construction: "構成",
+  conjecture: "予想", problem: "問題"
+};
+const numbered = new RegExp("((?<![a-z])(?:" + Object.keys(labels).join("|") + ")|" +
+  Object.values(labels).join("|") + ")\\s*(\\d+(?:\\.\\d+)*)", "gu");
+
+export const searchKey = text => fold(text)
+  .replace(names, term => groups.get(term)[0])
+  .replace(numbered, (_, label, number) => (labels[label] || label) + number)
+  .replace(/(?<![a-z])p\.\s*(\d+)(?![\d.]|頁)/gu, "$1頁")
+  .replace(/(\d+)\s*(?:ページ|頁)/gu, "$1頁");
+
+// Match a whole page or statement number, while keeping ordinary partial words.
+export function queryTerms(query) {
+  return searchKey(query).split(/\s+/).filter(Boolean).map(word => {
+    const literal = word.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
+    const left = /^\d/.test(word) ? "(?<!\\d|\\d\\.)" : "";
+    const right = /\d$/.test(word) ? "(?!\\d|\\.\\d)" : "";
+    return new RegExp(left + literal + right, "u");
+  });
+}
 
 export function bodyQueries(text) {
   const normalized = fold(text);
   const variants = new Set([text]);
+  const spaced = normalized.replace(numbered, (_, label, number) => label + " " + number);
+  if (spaced !== normalized) variants.add(spaced);
+  if (numbered.test(normalized) || /\d\s*(?:ページ|頁)/u.test(normalized)) variants.add(searchKey(text));
+  numbered.lastIndex = 0;
   const matches = [...normalized.matchAll(names)];
   // Generate one query per spelling, avoiding a Cartesian product for long input.
   const count = matches.reduce((n, [term]) => Math.max(n, groups.get(term).length), 0);

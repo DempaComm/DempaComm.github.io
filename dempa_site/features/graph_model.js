@@ -34,12 +34,13 @@ export function visibleGraph(data, options) {
       (options.content === "corrections" && node.correction_count > 0)) &&
     terms.every(term => normalize(node.search_text ?? `${node.title} ${node.tags.join(" ")}`).includes(term)));
   const ids = new Set(nodes.map(node => node.slug));
-  let edges = activeEdges(data.edges, options).filter(edge => ids.has(edge.source) && ids.has(edge.target));
+  const connections = options.citations ? data.citations : activeEdges(data.edges, options);
+  let edges = connections.filter(edge => ids.has(edge.source) && ids.has(edge.target));
   if (options.paper) {
     const local = neighborhood(options.paper, edges, options.depth || 1);
     nodes = nodes.filter(node => local.has(node.slug));
   }
-  if (!options.orphans) {
+  if (options.citations || !options.orphans) {
     const linked = new Set(edges.flatMap(edge => [edge.source, edge.target]));
     nodes = nodes.filter(node => linked.has(node.slug));
   }

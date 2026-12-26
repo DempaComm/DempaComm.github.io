@@ -1,4 +1,4 @@
-import {searchKey} from "./search-terms.js";
+import {queryTerms, searchKey} from "./search-terms.js";
 
 const indexes = new Map();
 const identifier = text => searchKey(text).replace(/[\s‐‑−–-]/g, "");
@@ -11,8 +11,9 @@ function loadIndex(url) {
       return (await response.json()).map(row => ({
         ...row,
         key: identifier(row.id),
-        heading: searchKey([row.id, row.title, row.byline].join(" ")),
-        content: searchKey(row.source + " " + row.text),
+        titleKey: searchKey(row.title),
+        heading: searchKey([row.id, row.title, row.byline, row.source].join(" ")),
+        content: searchKey(row.text),
       }));
     }).catch(error => { indexes.delete(url); throw error; });
     indexes.set(url, request);
@@ -30,7 +31,7 @@ function result(row, terms) {
   item.append(link, source);
   if (row.text) {
     const excerpt = document.createElement("p");
-    const position = terms.map(term => row.text.toLocaleLowerCase("ja").indexOf(term)).find(i => i >= 0);
+    const position = terms.map(term => row.content.search(term)).find(i => i >= 0);
     const start = Math.max(0, (position || 0) - 24);
     excerpt.textContent = (start ? "…" : "") + row.text.slice(start, start + 105)
       + (row.text.length > start + 105 ? "…" : "");
@@ -77,13 +78,15 @@ export function materialSearch(save) {
     const entries = all.flatMap(entry => entry.status === "fulfilled" ? entry.value : []);
     const key = identifier(query);
     const exact = entries.filter(row => row.key === key);
-    terms = searchKey(query).split(/\s+/);
+    terms = queryTerms(query);
     // A document number is a lookup, not a loose match on digits in unrelated papers.
     const direct = exact.length && (isRecordId(query) || /^(ref|match|note|afterword)-/i.test(query));
+    const rank = row => Number(terms.every(term => term.test(row.heading))) * 2
+      + Number(terms.some(term => term.test(row.titleKey)));
     rows = direct ? exact : entries
-      .filter(row => terms.every(term => row.heading.includes(term) || row.content.includes(term)))
-      .sort((a, b) => Number(terms.every(term => b.heading.includes(term))) -
-        Number(terms.every(term => a.heading.includes(term))));
+      .filter(row => terms.every(term => term.test(row.heading) ||
+        (!(term.source.endsWith("頁") && /原本\d+頁/.test(row.heading)) && term.test(row.content))))
+      .sort((a, b) => rank(b) - rank(a));
     show(Math.max(3, saved?.materialCount || 0));
     return Boolean(direct);
   }

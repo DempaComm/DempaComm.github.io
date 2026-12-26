@@ -33,6 +33,86 @@
   document.fonts?.ready.then(schedule);
   schedule();
 
+  function buildContents() {
+    const article = document.querySelector("article.ltx_document");
+    if (!article) return;
+    const sections = [...article.querySelectorAll(
+      "section:is(.ltx_section,.ltx_subsection,.ltx_subsubsection)[id]"
+    )].map(section => {
+      const heading = section.querySelector(":scope > .ltx_title");
+      return {section, title: heading?.textContent.trim().replace(/\s+/g, " ")};
+    }).filter(entry => entry.title);
+    if (sections.length < 2) return;
+    const contents = document.createElement("details");
+    contents.className = "reader-toc";
+    contents.dataset.pagefindIgnore = "";
+    const summary = document.createElement("summary");
+    const nav = document.createElement("nav");
+    nav.setAttribute("aria-label", "本文の節へ移動");
+    contents.append(summary, nav);
+    const linkTo = (target, title, level = "") => {
+      const link = document.createElement("a");
+      link.href = "#" + encodeURIComponent(target.id);
+      link.textContent = title;
+      link.className = level;
+      link.addEventListener("click", () => {
+        contents.open = false;
+        if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+        target.focus({preventScroll: true});
+      });
+      nav.append(link);
+      return link;
+    };
+    const top = linkTo(article, "本文の先頭");
+    const original = article.querySelector(".ltx_TOC");
+    if (original) {
+      if (!original.id) original.id = "dempa-original-toc";
+      linkTo(original, "原稿の目次");
+    }
+    for (const entry of sections) {
+      const level = ["subsection", "subsubsection"].find(name =>
+        entry.section.classList.contains("ltx_" + name));
+      entry.link = linkTo(entry.section, entry.title, level);
+    }
+    article.closest(".ltx_page_main").before(contents);
+    let active, pending = false;
+    const update = () => {
+      pending = false;
+      let low = 0, high = sections.length;
+      const threshold = summary.offsetHeight + 32;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (sections[mid].section.getBoundingClientRect().top <= threshold) low = mid + 1;
+        else high = mid;
+      }
+      const next = sections[low - 1]?.link || top;
+      if (active === next) return;
+      active?.removeAttribute("aria-current");
+      active = next;
+      active.setAttribute("aria-current", "location");
+      summary.textContent = "目次　" + active.textContent;
+    };
+    const refresh = () => {
+      if (!pending) requestAnimationFrame(update);
+      pending = true;
+    };
+    contents.addEventListener("toggle", () => {
+      if (contents.open) nav.scrollTop = active.offsetTop - nav.clientHeight / 3;
+    });
+    contents.addEventListener("keydown", event => {
+      if (event.key === "Escape") { contents.open = false; summary.focus(); }
+    });
+    document.addEventListener("click", event => {
+      if (!contents.contains(event.target)) contents.open = false;
+    });
+    for (const name of ["load", "resize", "scroll", "pageshow"]) {
+      window.addEventListener(name, refresh, {passive: true});
+    }
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(refresh).observe(article);
+    update();
+  }
+  buildContents();
+
   const footnotes = [];
   for (const note of document.querySelectorAll(".ltx_note.ltx_role_footnote")) {
     const mark = note.querySelector(":scope > .ltx_note_mark");

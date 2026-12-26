@@ -1,7 +1,7 @@
 import {pagefind} from "./search-engine.js";
 import {resultItem} from "./search-results.js";
 import {materialSearch} from "./material-search.js";
-import {searchKey, bodyQueries} from "./search-terms.js";
+import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
 
 (() => {
   const form = document.querySelector("#fulltext-search-form");
@@ -25,10 +25,10 @@ import {searchKey, bodyQueries} from "./search-terms.js";
     if (!metadataPanel) return;
     metadataExpanded = expanded;
     metadataPanel.hidden = !query;
-    const words = searchKey(query).split(/\s+/).filter(Boolean);
+    const words = queryTerms(query);
     let count = 0;
     for (const {row, text} of catalog) {
-      const match = words.length > 0 && words.every(word => text.includes(word));
+      const match = words.length > 0 && words.every(word => word.test(text));
       if (match) count++;
       row.hidden = !match || (!expanded && count > 5);
     }

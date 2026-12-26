@@ -15,6 +15,12 @@ from dempa_site.manifests.model import Paper
 
 
 class StatementIndexTest(unittest.TestCase):
+    def test_new_categories_in_both_languages(self):
+        for label, kind in (("事実", "fact"), ("例", "example"), ("注意", "remark"),
+                            ("構成", "construction"), ("予想", "conjecture"), ("問題", "problem")):
+            self.assertEqual(kind, statements_feature._kind_from_title(label + " 1."))
+            self.assertEqual(kind, statements_feature._kind_from_title(kind.title() + " 1."))
+
     def prepared_catalog(self, root: Path):
         paper_dir = root / "papers" / "2026-07-28-01"
         html_dir = paper_dir / "html"
@@ -140,7 +146,7 @@ class StatementIndexTest(unittest.TestCase):
                 )
             )
 
-        self.assertIn("定理・定義・命題・補題・系・反例索引", rendered)
+        self.assertIn("定理・定義・反例などの索引", rendered)
         self.assertIn('href="kinds/lemma/"', rendered)
         self.assertIn('href="kinds/corollary/"', rendered)
         self.assertIn('href="kinds/theorem/"', rendered)

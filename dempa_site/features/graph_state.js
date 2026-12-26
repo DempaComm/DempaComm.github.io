@@ -1,6 +1,6 @@
 // Public query parameters retain their existing names and validation.
 export const defaults = {q: "", tag: "", year: "", group: "", content: "", paper: "", depth: 1,
-  tags: true, paths: true, explicit: true, orphans: true, labels: "auto", spacing: 100};
+  tags: true, paths: true, explicit: true, orphans: true, citations: false, labels: "auto", spacing: 100};
 
 export function readOptions(search, data, byId, groups) {
   const params = new URLSearchParams(search);
@@ -13,6 +13,7 @@ export function readOptions(search, data, byId, groups) {
   if (!["html", "statements", "corrections"].includes(value.content)) value.content = "";
   for (const key of ["tags", "paths", "explicit", "orphans"]) value[key] = params.get(key) !== "0";
   value.depth = params.get("depth") === "2" ? 2 : 1;
+  value.citations = params.get("citations") === "1";
   value.labels = ["all", "none"].includes(params.get("labels")) ? params.get("labels") : "auto";
   value.spacing = Math.max(70, Math.min(160, Number(params.get("spacing")) || 100));
   return value;

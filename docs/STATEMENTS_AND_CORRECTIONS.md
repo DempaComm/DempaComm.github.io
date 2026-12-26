@@ -1,14 +1,18 @@
 # 定理等の索引と訂正・追記
 
-## 定理・定義・命題・補題・系・反例索引
+## 12種類の数学的記述の索引
 
-公開サイト生成時に、各原稿の主LaTeXML HTML版から定理、定義、命題、補題、系、反例の見出しを
-自動抽出する。名前・主張の全文・原稿名から全種類を横断検索できる。結果には主張の冒頭を表示し、数式には元のMathMLを使う。証明と脚注は主張に含めない。入口は `/statements/`、種類別索引は `/statements/kinds/<種類>/`、
+各原稿の主LaTeXML HTML版から定理、定義、命題、補題、系、反例、事実、例、注意、構成、予想、問題を抽出する。
+全体・種類別・年別とも名前・主張の全文・原稿名を検索し、主張の冒頭と検索語の周辺を表示する。
+数式には元のMathMLを使う。証明と脚注は主張に含めない。入口は `/statements/`、種類別索引は `/statements/kinds/<種類>/`、
 公開年別索引は `/statements/years/<年>/` に出力する。全件の機械可読データは
 `/statements/statements.json` に残す。
 旧URL互換コピーと別HTML版は重複を避けるため抽出対象にしない。
-反例は専用の定理環境がない原稿が多いため、明示登録がなければ既存の「反例」タグを使って
-原稿単位の入口を補完する。
+反例の解説は `content/counterexamples.json` に収録する。原稿の記述への案内は `guide`、
+HTML版がなく元記事へ案内する場合は `original`、索引側で補った例は `supplement` とする。
+補足例からは根拠となる本文の定義や主張へリンクし、原稿中の例と区別する。
+明示登録のない原稿だけ「反例」タグから原稿単位の入口を補完する。
+横断検索でさらに表示した件数と選択位置は同じ履歴項目に保存する。
 各索引ページでは、検索語、種類、公開年、原稿を組み合わせて即時に絞り込める。選択条件は
 URLにも保存されるため、絞り込み後のURLをそのまま共有できる。旧形式の
 `/statements/?paper=<記事番号>` は対応する年別ページへ自動的に移動する。
@@ -38,7 +42,8 @@ LaTeXMLで種類を判定できない反例や、自動抽出結果を直した�
 ]
 ```
 
-`kind` は `theorem`、`definition`、`proposition`、`lemma`、`corollary`、`counterexample` のいずれかとする。
+`kind` は `theorem`、`definition`、`proposition`、`lemma`、`corollary`、`counterexample`、
+`fact`、`example`、`remark`、`construction`、`conjecture`、`problem` のいずれかとする。
 `anchor` は主HTML版内の `#` から始まる位置を指定する。
 
 ## 訂正・追記欄

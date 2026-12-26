@@ -5,6 +5,11 @@ export function paintLabels(state) {
   if (!view) return;
   const zoom = fitted.width / view.width;
   const unit = 1 / scale();
+  if (options.citations) {
+    const arrow = svg.querySelector("#citation-arrow");
+    arrow.setAttribute("markerWidth", 18 * unit);
+    arrow.setAttribute("markerHeight", 10 * unit);
+  }
   const occupied = [];
   const nearby = neighborhood(hovered || selected, graph.edges);
   const sorted = [...graph.nodes].sort((a, b) =>

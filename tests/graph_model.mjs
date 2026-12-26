@@ -14,6 +14,11 @@ const data = {nodes: [node("a", {title: "ＡＢＣ 距離", tags: ["位相"], ht
 assert.deepEqual([...neighborhood("a", data.edges, 1)].sort(), ["a", "b"]);
 assert.deepEqual([...neighborhood("a", data.edges, 2)].sort(), ["a", "b", "c"]);
 assert.equal(activeEdges(data.edges, {...options, tags: false}).length, 2);
+const citations = [{source: "d", target: "a", weight: 2}];
+const directed = visibleGraph({...data, citations}, {...options, citations: true});
+assert.deepEqual(directed.edges, citations);
+assert.deepEqual(directed.nodes.map(n => n.slug), ["a", "d"]);
+assert.deepEqual(visibleGraph({...data, citations}, options).edges, data.edges);
 assert.equal(visibleGraph(data, {...options, tags: false, paths: false, explicit: false, orphans: false}).nodes.length, 0);
 assert.deepEqual(visibleGraph(data, {...options, q: "abc 距離"}).nodes.map(n => n.slug), ["a"]);
 assert.deepEqual(visibleGraph(data, {...options, content: "statements"}).nodes.map(n => n.slug), ["b"]);

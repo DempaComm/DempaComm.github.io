@@ -1,4 +1,5 @@
-import {searchKey as normalized} from "./search-terms.js";
+import {queryTerms} from "./search-terms.js";
+import {statementEntry, showPassage} from "./statement-search.js";
 
 (() => {
   const directory = document.querySelector("[data-statement-directory]");
@@ -11,7 +12,7 @@ import {searchKey as normalized} from "./search-terms.js";
       parameters.delete("year");
       const query = parameters.toString();
       window.location.replace(`years/${year}/${query ? `?${query}` : ""}`);
-    } else if (["theorem", "definition", "proposition", "lemma", "corollary", "counterexample"].includes(kind)) {
+    } else if ([...directory.querySelectorAll("a")].some(a => a.getAttribute("href") === "kinds/" + kind + "/")) {
       parameters.delete("kind");
       const query = parameters.toString();
       window.location.replace(`kinds/${kind}/${query ? `?${query}` : ""}`);
@@ -29,22 +30,32 @@ import {searchKey as normalized} from "./search-terms.js";
   const items = [...document.querySelectorAll(".statement-list li[data-kind]")];
   if (!form || !query || !paper || !reset || !status) return;
 
-  const searchText = new Map(items.map(item => [item, normalized(item.textContent)]));
+  const entries = new Map(items.map(item => {
+    const link = item.querySelector("[data-claim]");
+    return [item, statementEntry({
+      title: link.textContent, paper_title: item.querySelector(":scope > span a").textContent,
+      text: link.dataset.claim
+    })];
+  }));
 
   const update = () => {
-    const words = normalized(query.value).split(/\s+/).filter(Boolean);
+    const words = queryTerms(query.value);
     const wantedKind = kind?.value || "";
     const wantedYear = year?.value || "";
     const wantedPaper = paper.value;
     let visible = 0;
     for (const item of items) {
+      const entry = entries.get(item);
       const matches =
-        words.every(word => searchText.get(item).includes(word)) &&
+        words.every(word => word.test(entry.search)) &&
         (!wantedKind || item.dataset.kind === wantedKind) &&
         (!wantedYear || item.dataset.year === wantedYear) &&
         (!wantedPaper || item.dataset.paper === wantedPaper);
       item.hidden = !matches;
-      if (matches) visible += 1;
+      if (matches) {
+        visible += 1;
+        showPassage(item, entry, words);
+      }
     }
     for (const section of sections) {
       const total = section.querySelectorAll(".statement-list li[data-kind]").length;

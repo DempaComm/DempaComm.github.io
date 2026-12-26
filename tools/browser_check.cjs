@@ -89,6 +89,7 @@ async function run() {
       };
       await require('./browser_reader_improvements.cjs')(page, go, report, width);
       await require('./browser_archive_navigation.cjs')(page, go, report, width);
+      await require('./browser_statement_navigation.cjs')(page, go, report, width);
       await go('/');
       await page.waitForSelector('#today-paper a');
       await shot('home');
@@ -238,7 +239,9 @@ async function run() {
       report.checks.push(`${width}: graph preserves pending search when a filter changes`);
 
       for (const expandedMode of [false, true]) {
-        await go('/graph/');
+        // Keep the two scenarios in separate history entries. Reloading /graph/
+        // restores the first run's zoom, selected node and open list.
+        await go(expandedMode ? '/graph/?labels=auto' : '/graph/');
         await page.locator('#paper-graph [data-graph-slug]').first().waitFor();
         if (expandedMode) await page.locator('#graph-expand').click();
         for (let step = 0; step < 5; step++) await page.locator('#graph-zoom-in').click();
@@ -252,8 +255,11 @@ async function run() {
         });
         assert(offscreen, 'Zoom should put a paper outside the visible graph');
         const oldView = (await page.locator('#paper-graph').getAttribute('viewBox')).split(' ').map(Number);
-        await page.locator('.graph-accessible-list summary').click();
+        if (!await page.locator('.graph-accessible-list').evaluate(list => list.open)) {
+          await page.locator('.graph-accessible-list summary').click();
+        }
         await page.locator(`#graph-paper-list [data-graph-slug="${offscreen}"]`).press('Enter');
+        await page.locator(`#paper-graph [data-graph-slug="${offscreen}"][aria-pressed="true"]`).waitFor({state: 'attached'});
         await page.locator('.graph-return').press('Enter');
         const returned = await page.locator(`#paper-graph [data-graph-slug="${offscreen}"]`).evaluate(node => {
           const svg = node.ownerSVGElement, bounds = svg.getBoundingClientRect();

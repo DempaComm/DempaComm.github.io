@@ -1,4 +1,4 @@
-"use strict";
+import {queryTerms, searchKey as normalize} from "../search-terms.js";
 
 (() => {
   const form = document.querySelector("[data-kn-filter]");
@@ -6,9 +6,6 @@
   const items = Array.from(document.querySelectorAll("[data-kn-item]"));
   const count = document.querySelector("[data-kn-count]");
   const empty = document.querySelector("[data-kn-empty]");
-  // Fold Latin accents without erasing Japanese dakuten and handakuten.
-  const normalize = text => text.normalize("NFKC").normalize("NFD")
-    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC").toLocaleLowerCase();
   const searchable = new Map(items.map(item => [item, normalize(item.textContent)]));
   // Cache original text before adding search excerpts, so excerpts never become
   // search input themselves. Keep the original links and details untouched.
@@ -77,16 +74,16 @@
   }
 
   function render() {
-    const tokens = normalize(form.elements.namedItem("q").value).split(/\s+/).filter(Boolean);
+    const tokens = queryTerms(form.elements.namedItem("q").value);
     const filters = names.filter(name => name !== "q").map(name => [name, form.elements.namedItem(name).value]);
     let visible = 0;
     for (const item of items) {
-      const show = tokens.every(token => searchable.get(item).includes(token)) && filters.every(([name, value]) => !value || (item.dataset[name] || "").split("|").includes(value));
+      const show = tokens.every(token => token.test(searchable.get(item))) && filters.every(([name, value]) => !value || (item.dataset[name] || "").split("|").includes(value));
       item.hidden = !show;
       if (show) visible += 1;
       const {outside, blocks, container} = excerpts.get(item);
-      const matches = show ? [...new Set(tokens.filter(token => !outside.includes(token))
-        .map(token => blocks.find(text => normalize(text).includes(token))).filter(Boolean))] : [];
+      const matches = show ? [...new Set(tokens.filter(token => !token.test(outside))
+        .map(token => blocks.find(text => token.test(normalize(text)))).filter(Boolean))] : [];
       container.replaceChildren();
       container.hidden = matches.length === 0;
       if (matches.length) {

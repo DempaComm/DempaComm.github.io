@@ -22,6 +22,7 @@ from dempa_site.site.layout import page_head, site_footer, site_header
 def rendered_paper_page(
     manifest: Paper, reading_paths: Sequence[ReadingPath] = (), statement_count: int = 0,
     related_html: str = "",
+    citations_html: str = "",
 ) -> str:
     slug = html.escape(manifest["slug"], quote=True)
     title = html.escape(manifest["title"])
@@ -153,7 +154,7 @@ def rendered_paper_page(
           <a href="../../lineage/#paper-{slug}">この原稿の系譜</a>
           <a href="../../graph/?paper={slug}">この原稿の関係図</a>
         </nav>
-        {related_html}
+        {related_html}{citations_html}
         <h3>この原稿を含む読書経路</h3>
         {paths_html}
         <p><a href="../../reading-paths/">すべての読書経路を見る</a></p>

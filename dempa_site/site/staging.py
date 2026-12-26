@@ -30,6 +30,7 @@ from dempa_site.features.proof_comparisons import proof_comparisons
 from dempa_site.features.paper_capabilities import paper_capabilities
 from dempa_site.features.reading_paths import paths_for_paper
 from dempa_site.features.relations import related_by_paper, rendered_related
+from dempa_site.features.citations import rendered_citations
 from dempa_site.features.base import FeatureGenerator
 from dempa_site.paths import RepositoryPaths, safe_relative_path
 from dempa_site.protection.hashes import protected_file_errors
@@ -146,6 +147,7 @@ def generate_static_pages(context: StageContext) -> None:
 
     reading_paths = paths_for_paper(context.catalog)
     related = related_by_paper(context.catalog)
+    citations = rendered_citations(context.catalog)
     capabilities = paper_capabilities(context.catalog)
     all_papers = [paper for _, paper in selected]
     for _, paper in selected:
@@ -155,6 +157,7 @@ def generate_static_pages(context: StageContext) -> None:
             rendered_paper_page(
                 paper, reading_paths.get(paper.slug, ()), capabilities[paper.slug].statement_count,
                 rendered_related(related[paper.slug], "../", "/"),
+                citations.get(paper.slug, ""),
             ), encoding="utf-8"
         )
 
