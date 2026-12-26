@@ -21,7 +21,9 @@ module.exports = async function statementNavigation(page, go, report, width) {
   await go('/statements/years/2018/?q=等長埋め込み');
   const scoped = page.locator('.statement-list li:not([hidden])');
   assert.deepEqual((await scoped.locator('> a').evaluateAll(links => links.map(a => a.href))).sort(), hits);
-  assert(await scoped.locator('.statement-match mark').count() > 0);
+  await scoped.locator('.statement-match mark').first().waitFor();
+  assert.equal(await scoped.locator('.statement-match:has(math)').count(), 14);
+  assert(!/\\[a-z]+/i.test((await scoped.locator('.statement-match').allTextContents()).join(' ')));
   assert.equal(await scoped.locator('math mark').count(), 0);
   await fits();
   await go('/statements/kinds/theorem/?q=等長埋め込み');

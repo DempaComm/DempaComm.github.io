@@ -84,6 +84,7 @@ def rendered_home_page(selected: Sequence[tuple[Path, Paper]]) -> str:
       <form class="fulltext-search-form" role="search" action="search/" method="get">
         <label for="home-query">全{len(selected)}原稿を検索</label>
         <div><input id="home-query" name="q" type="search" placeholder="題名・本文・文献・誤植の項目番号"><button type="submit">検索</button></div>
+        <label class="phrase-choice"><input id="home-exact" name="exact" value="1" type="checkbox">完全一致（入力した語句をそのまま探す）</label>
       </form>
       <nav class="home-browse-links" aria-label="探し方を選ぶ">
         <a href="archive/">全原稿</a><a href="math/">数学記事総覧</a>

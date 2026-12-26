@@ -9,10 +9,24 @@ import unittest
 from pathlib import Path
 
 from dempa_site.errors import PaperToolError
-from dempa_site.site.pagefind import PAGEFIND_GLOB, adapt_japanese_queries, build_pagefind_index
+from dempa_site.site.pagefind import PAGEFIND_GLOB, adapt_japanese_queries, build_pagefind_index, phrase_record
 
 
 class PagefindIndexTest(unittest.TestCase):
+    def test_contiguous_words_preserve_sections_and_real_spaces(self):
+        record = phrase_record("ja_a", {
+            "url": "/papers/test/html/", "meta": {"title": "題", "image": "unused"},
+            "content": "序文 \u200b等\u200b長\u200b埋め込み \u200bTheorem \u200b4.2",
+            "anchors": [
+                {"element": "h2", "location": 1, "id": "S1", "text": "節"},
+                {"element": "math", "location": 2, "id": "m1", "text": "数式"},
+                {"element": "h6", "location": 4, "id": "thm", "text": "定理"},
+            ],
+        })
+        self.assertEqual({"title": "題"}, record["meta"])
+        self.assertEqual([["", "", "序文"], ["S1", "節", "等長埋め込み"],
+                          ["thm", "定理", "Theorem 4.2"]], record["sections"])
+
     def prepared_site(self, root: Path) -> Path:
         site = root / "_site"
         (site / "search").mkdir(parents=True)
@@ -41,7 +55,7 @@ class PagefindIndexTest(unittest.TestCase):
                 (bundle / "pagefind.ja_test.pf_meta").write_bytes(b"meta")
                 (bundle / "index" / "test.pf_index").write_bytes(b"index")
                 (bundle / "fragment" / "test.pf_fragment").write_bytes(gzip.compress(
-                    '{"content":"ディリクレ\\u200b積分"}'.encode("utf-8")))
+                    '{"url":"/papers/test/html/","content":"ディリクレ\\u200b積分"}'.encode("utf-8")))
                 return subprocess.CompletedProcess(command, 0, "", "")
 
             report = build_pagefind_index(
@@ -50,6 +64,7 @@ class PagefindIndexTest(unittest.TestCase):
                 run_command=successful,
             )
             self.assertIn('"ディリクレ"', (report.bundle / "pagefind.js").read_text())
+            self.assertIn('"ディリクレ積分"', (report.bundle / "phrases.json").read_text())
             for name in ("pagefind.js", "pagefind-worker.js"):
                 self.assertIn("segmentQuery(term,trueLanguage,wordSegmenter)", (report.bundle / name).read_text())
 

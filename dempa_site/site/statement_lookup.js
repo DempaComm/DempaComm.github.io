@@ -1,44 +1,60 @@
 import {headingNodes} from "./search-results.js";
-import {queryTerms} from "./search-terms.js";
-import {statementEntry, showPassage} from "./statement-search.js";
+import {searchStatements, showPassage, statementLink} from "./statement-search.js";
 
 const form = document.querySelector("#statement-lookup");
 const input = document.querySelector("#lookup-query");
 const list = document.querySelector("#lookup-results");
 const status = document.querySelector("#lookup-status");
 const more = document.querySelector("#lookup-more");
-let loading;
+const exact = document.querySelector("#lookup-exact");
+const facets = document.querySelector("#lookup-facets");
+const cards = [...document.querySelectorAll(".statement-shortcuts a, .statement-year-directory a")].map(link => {
+  const path = link.getAttribute("href");
+  const [scope, key] = path.split("/");
+  return {link, path, scope, key, label: link.querySelector("strong").textContent,
+    total: link.lastElementChild.textContent};
+});
 let generation = 0;
 let matches = [];
 let terms = [];
 
 function save(link = document.activeElement) {
-  const lookup = {query: input.value.trim(), count: list.children.length, y: scrollY,
+  const lookup = {query: input.value.trim(), exact: exact.checked, count: list.children.length, y: scrollY,
     link: [...list.querySelectorAll("a")].indexOf(link)};
   history.replaceState({...history.state, lookup}, "");
 }
 
-function entries() {
-  if (!loading) {
-    loading = fetch("statements.json").then(async response => {
-      if (!response.ok) throw new Error(response.statusText);
-      const {statements} = await response.json();
-      return statements.map(statementEntry);
-    }).catch(error => { loading = null; throw error; });
+function updateDirectory(query, ready) {
+  facets.replaceChildren();
+  const counts = new Map();
+  for (const {item} of matches) {
+    for (const key of [item.kind, item.paper_slug.slice(0, 4)]) counts.set(key, (counts.get(key) || 0) + 1);
   }
-  return loading;
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  if (exact.checked) params.set("exact", "1");
+  for (const {link, path, scope, key, label, total} of cards) {
+    const count = counts.get(key) || 0;
+    link.setAttribute("href", path + (params.size ? "?" + params : ""));
+    link.lastElementChild.textContent = query && ready ? count + "件一致 / " + total : total;
+    if (scope === "kinds" && count) {
+      const shortcut = document.createElement("a");
+      shortcut.href = link.href;
+      shortcut.textContent = label + " " + count + "件";
+      facets.append(shortcut);
+    }
+  }
+  facets.hidden = !facets.childElementCount;
 }
 
-function showMore(focus = false, count = 20) {
+async function showMore(focus = false, count = 20) {
+  const passages = [];
   const start = list.children.length;
   const fragment = document.createDocumentFragment();
   for (const entry of matches.slice(start, start + count)) {
     const {item} = entry;
     const row = document.createElement("li");
-    const link = document.createElement("a");
-    link.href = item.href;
-    link.textContent = item.title;
-    row.append(link);
+    row.append(statementLink(item));
     if (item.excerpt_html) {
       const excerpt = document.createElement("p");
       excerpt.className = "statement-excerpt";
@@ -59,7 +75,7 @@ function showMore(focus = false, count = 20) {
       source.append(" · ", compare);
     }
     row.append(source);
-    showPassage(row, entry, terms);
+    passages.push(showPassage(row, entry, terms));
     fragment.append(row);
   }
   list.append(fragment);
@@ -69,6 +85,7 @@ function showMore(focus = false, count = 20) {
     ? matches.length + "件が一致（" + list.children.length + "件表示）"
     : "一致する項目はありません。";
   if (focus) list.children[start]?.querySelector("a")?.focus();
+  await Promise.all(passages);
 }
 
 async function lookup(saved = null) {
@@ -77,20 +94,21 @@ async function lookup(saved = null) {
   const url = new URL(window.location.href);
   if (query) url.searchParams.set("q", input.value.trim());
   else url.searchParams.delete("q");
+  if (exact.checked) url.searchParams.set("exact", "1");
+  else url.searchParams.delete("exact");
   history.replaceState({...history.state, lookup: saved}, "", url);
   matches = [];
+  updateDirectory(query, false);
   list.replaceChildren();
   list.hidden = more.hidden = true;
   status.textContent = query ? "索引を検索しています…" : "";
   if (!query) return;
   try {
-    const all = await entries();
+    const found = await searchStatements(query, exact.checked);
     if (token !== generation) return;
-    terms = queryTerms(query);
-    matches = all.filter(entry => terms.every(term => term.test(entry.search)));
-    const inTitle = entry => Number(terms.every(term => term.test(entry.title)));
-    matches.sort((a, b) => inTitle(b) - inTitle(a));
-    showMore(false, Math.max(20, saved?.count || 0));
+    ({terms, matches} = found);
+    updateDirectory(query, true);
+    await showMore(false, Math.max(20, saved?.count || 0));
     if (saved) requestAnimationFrame(() => {
       if (token !== generation) return;
       list.querySelectorAll("a")[saved.link]?.focus({preventScroll: true});
@@ -103,12 +121,14 @@ async function lookup(saved = null) {
 
 function restore() {
   input.value = new URLSearchParams(location.search).get("q") || "";
+  exact.checked = new URLSearchParams(location.search).get("exact") === "1";
   const saved = history.state?.lookup;
-  lookup(saved?.query === input.value ? saved : null);
+  lookup(saved?.query === input.value && saved?.exact === exact.checked ? saved : null);
 }
 
 form.addEventListener("submit", event => { event.preventDefault(); lookup(); });
 input.addEventListener("input", () => lookup());
+exact.addEventListener("change", () => lookup());
 more.addEventListener("click", () => { showMore(true); save(); });
 list.addEventListener("click", event => save(event.target.closest("a")));
 window.addEventListener("pagehide", () => { if (list.children.length) save(); });

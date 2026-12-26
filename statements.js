@@ -21,6 +21,7 @@ import {statementEntry, showPassage} from "./statement-search.js";
   }
   const form = document.querySelector("#statement-filter");
   const query = document.querySelector("#statement-query");
+  const exact = document.querySelector("#statement-exact");
   const kind = document.querySelector("#statement-kind");
   const year = document.querySelector("#statement-year");
   const paper = document.querySelector("#statement-paper");
@@ -34,18 +35,20 @@ import {statementEntry, showPassage} from "./statement-search.js";
     const link = item.querySelector("[data-claim]");
     return [item, statementEntry({
       title: link.textContent, paper_title: item.querySelector(":scope > span a").textContent,
-      text: link.dataset.claim
+      text: link.dataset.claim, has_formulas: link.hasAttribute("data-formulas"),
+      paper_slug: item.dataset.paper, identifier: item.id.slice(("statement-" + item.dataset.paper + "-").length)
     })];
   }));
 
   const update = () => {
-    const words = queryTerms(query.value);
+    const words = queryTerms(query.value, exact.checked);
     const wantedKind = kind?.value || "";
     const wantedYear = year?.value || "";
     const wantedPaper = paper.value;
     let visible = 0;
     for (const item of items) {
-      const entry = entries.get(item);
+      const normal = entries.get(item);
+      const entry = exact.checked ? statementEntry(normal.item, true) : normal;
       const matches =
         words.every(word => word.test(entry.search)) &&
         (!wantedKind || item.dataset.kind === wantedKind) &&
@@ -66,7 +69,8 @@ import {statementEntry, showPassage} from "./statement-search.js";
     }
     status.textContent = `${items.length}件中${visible}件を表示しています。`;
     const url = new URL(window.location.href);
-    const values = { q: query.value.trim(), kind: wantedKind, year: wantedYear, paper: wantedPaper };
+    const values = { q: query.value.trim(), kind: wantedKind, year: wantedYear, paper: wantedPaper,
+      exact: exact.checked ? "1" : "" };
     for (const [key, value] of Object.entries(values)) {
       value ? url.searchParams.set(key, value) : url.searchParams.delete(key);
     }
@@ -74,6 +78,8 @@ import {statementEntry, showPassage} from "./statement-search.js";
   };
 
   const parameters = new URLSearchParams(window.location.search);
+  exact.checked = parameters.get("exact") === "1";
+  exact.addEventListener("change", update);
   query.value = parameters.get("q") || "";
   if (kind) kind.value = parameters.get("kind") || "";
   if (year) year.value = parameters.get("year") || "";
@@ -82,6 +88,7 @@ import {statementEntry, showPassage} from "./statement-search.js";
   form.addEventListener("change", update);
   form.addEventListener("submit", (event) => event.preventDefault());
   reset.addEventListener("click", () => {
+    exact.checked = false;
     form.reset();
     update();
     query.focus();

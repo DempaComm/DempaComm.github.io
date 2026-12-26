@@ -36,13 +36,36 @@
   function buildContents() {
     const article = document.querySelector("article.ltx_document");
     if (!article) return;
+    // Copy prose and whole formulas only. Cloning a heading wholesale also
+    // duplicates anchor ids, links, and keyboard controls for wide equations.
+    function headingLabel(heading) {
+      const label = document.createDocumentFragment();
+      const copy = node => {
+        if (node.nodeType === Node.TEXT_NODE) {
+          label.append(node.textContent.replace(/\s+/g, " "));
+        } else if (node.localName === "math") {
+          const formula = node.cloneNode(true);
+          formula.setAttribute("display", "inline");
+          for (const part of [formula, ...formula.querySelectorAll("*")]) {
+            for (const attr of ["id", "href", "xlink:href", "tabindex"]) part.removeAttribute(attr);
+          }
+          label.append(formula);
+        } else if (node.nodeType === Node.ELEMENT_NODE && !node.matches(".ltx_note,script,style")) {
+          for (const child of node.childNodes) copy(child);
+        }
+      };
+      copy(heading);
+      return label;
+    }
     const sections = [...article.querySelectorAll(
-      "section:is(.ltx_section,.ltx_subsection,.ltx_subsubsection)[id]"
+      "section:is(.ltx_section,.ltx_subsection,.ltx_subsubsection,.ltx_bibliography)[id]"
     )].map(section => {
+      const bibliography = section.classList.contains("ltx_bibliography");
       const heading = section.querySelector(":scope > .ltx_title");
-      return {section, title: heading?.textContent.trim().replace(/\s+/g, " ")};
+      const title = bibliography ? "参考文献" : heading && headingLabel(heading);
+      return {section, title, bibliography};
     }).filter(entry => entry.title);
-    if (sections.length < 2) return;
+    if (sections.length < 2 && !sections.some(entry => entry.bibliography)) return;
     const contents = document.createElement("details");
     contents.className = "reader-toc";
     contents.dataset.pagefindIgnore = "";
@@ -53,7 +76,7 @@
     const linkTo = (target, title, level = "") => {
       const link = document.createElement("a");
       link.href = "#" + encodeURIComponent(target.id);
-      link.textContent = title;
+      link.append(title);
       link.className = level;
       link.addEventListener("click", () => {
         contents.open = false;
@@ -85,12 +108,17 @@
         if (sections[mid].section.getBoundingClientRect().top <= threshold) low = mid + 1;
         else high = mid;
       }
+      // Even a short bibliography can be reached when the document cannot
+      // scroll far enough to align its heading with the sticky summary.
+      if (scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2) {
+        low = sections.length;
+      }
       const next = sections[low - 1]?.link || top;
       if (active === next) return;
       active?.removeAttribute("aria-current");
       active = next;
       active.setAttribute("aria-current", "location");
-      summary.textContent = "目次　" + active.textContent;
+      summary.replaceChildren("目次　", ...[...active.childNodes].map(node => node.cloneNode(true)));
     };
     const refresh = () => {
       if (!pending) requestAnimationFrame(update);

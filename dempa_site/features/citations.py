@@ -85,6 +85,22 @@ def citation_edges(catalog: SiteCatalog) -> list[dict]:
     return list(edges.values())
 
 
+def bibliography_links(catalog: SiteCatalog) -> dict[str, dict[str, str]]:
+    """Link a bibliography item to the archived edition, keeping its original URL."""
+    links = defaultdict(dict)
+    titles = {paper.slug: paper.title for _, paper in catalog.selected}
+    for edge in citation_edges(catalog):
+        slug, target = edge["source"], edge["target"]
+        for url in edge["bibliography"]:
+            identifier = url.partition("#")[2]
+            links[slug].setdefault(identifier, "")
+            links[slug][identifier] += (
+                f'<a class="archive-reference" data-pagefind-ignore href="/papers/{escape(target)}/">'
+                f'数識電収で読む　{escape(titles[target])}</a>'
+            )
+    return dict(links)
+
+
 def rendered_citations(catalog: SiteCatalog) -> dict[str, str]:
     titles = {p.slug: p.title for _, p in catalog.selected}
     incoming, outgoing = defaultdict(list), defaultdict(list)

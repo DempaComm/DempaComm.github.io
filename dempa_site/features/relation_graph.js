@@ -17,7 +17,10 @@ async function start() {
   const response = await fetch("paper-graph.json");
   if (!response.ok) throw new Error(`Graph data: HTTP ${response.status}`);
   const data = await response.json();
-  for (const node of data.nodes) node.search_text = searchKey(node.search_text);
+  for (const node of data.nodes) {
+    node.search_text = searchKey(node.search_text);
+    node.titleKey = searchKey(node.title);
+  }
   const byId = new Map(data.nodes.map(node => [node.slug, node]));
   const groups = new Map(data.groups.map(group => [group.id, group]));
   const locationKey = () => location.pathname + location.search;
@@ -181,6 +184,9 @@ async function start() {
     if (!restored) rememberPositions();
     graph = visibleGraph(data, {...options, q: searchKey(options.q || "")});
     if (!graph.nodes.some(node => node.slug === selected)) selected = "";
+    if (options.citations && options.q.trim() && graph.matches.length === 1 && !selected) {
+      selected = graph.matches[0];
+    }
     hovered = "";
     layout = createLayout(graph.nodes, graph.edges, positions);
     // Start with an already legible arrangement, then gently settle the remaining forces.
@@ -232,7 +238,11 @@ async function start() {
     });
     $("graph-count").textContent = `${graph.nodes.length} / ${data.nodes.length} 原稿 · ${graph.edges.length} つながり`;
     $("graph-list-count").textContent = `${graph.nodes.length}件`;
-    if (options.citations) $("graph-count").textContent = graph.nodes.length + "原稿 · 引用 " + graph.edges.length + "件";
+    if (options.citations) {
+      const filtered = graph.matches.length < graph.nodes.length;
+      $("graph-count").textContent = (filtered ? "一致 " + graph.matches.length + "件 · 関連を含む " : "")
+        + graph.nodes.length + "原稿 · 引用 " + graph.edges.length + "件";
+    }
     $("graph-empty").hidden = Boolean(graph.nodes.length);
     synchronizeControls();
     fitted = fitView(layout.points, aspect());
@@ -258,6 +268,7 @@ async function start() {
   });
   $("graph-query").addEventListener("input", () => {
     options.q = $("graph-query").value;
+    if (options.citations) { options.paper = ""; selected = ""; }
     clearTimeout(searchTimer);
     searchTimer = setTimeout(change, 160);
   });

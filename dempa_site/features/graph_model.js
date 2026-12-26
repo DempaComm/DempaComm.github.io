@@ -33,9 +33,18 @@ export function visibleGraph(data, options) {
       (options.content === "statements" && node.statement_count > 0) ||
       (options.content === "corrections" && node.correction_count > 0)) &&
     terms.every(term => normalize(node.search_text ?? `${node.title} ${node.tags.join(" ")}`).includes(term)));
-  const ids = new Set(nodes.map(node => node.slug));
-  const connections = options.citations ? data.citations : activeEdges(data.edges, options);
-  let edges = connections.filter(edge => ids.has(edge.source) && ids.has(edge.target));
+  // Citation filters select the starting papers. A reference normally has
+  // a different title, year and subject to the paper that cites it.
+  const exact = options.citations && terms.length
+    ? nodes.filter(node => normalize(node.titleKey ?? node.title) === normalize(options.q).trim()) : [];
+  const ids = new Set((exact.length ? exact : nodes).map(node => node.slug));
+  let edges;
+  if (options.citations) {
+    edges = data.citations.filter(edge => ids.has(edge.source) || ids.has(edge.target));
+    nodes = data.nodes;
+  } else {
+    edges = activeEdges(data.edges, options).filter(edge => ids.has(edge.source) && ids.has(edge.target));
+  }
   if (options.paper) {
     const local = neighborhood(options.paper, edges, options.depth || 1);
     nodes = nodes.filter(node => local.has(node.slug));
@@ -46,7 +55,9 @@ export function visibleGraph(data, options) {
   }
   const displayed = new Set(nodes.map(node => node.slug));
   edges = edges.filter(edge => displayed.has(edge.source) && displayed.has(edge.target));
-  return {nodes, edges};
+  const visible = {nodes, edges};
+  if (options.citations) visible.matches = nodes.filter(node => ids.has(node.slug)).map(node => node.slug);
+  return visible;
 }
 
 function randomFor(seed) {

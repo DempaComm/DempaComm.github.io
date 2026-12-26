@@ -30,7 +30,7 @@ from dempa_site.features.proof_comparisons import proof_comparisons
 from dempa_site.features.paper_capabilities import paper_capabilities
 from dempa_site.features.reading_paths import paths_for_paper
 from dempa_site.features.relations import related_by_paper, rendered_related
-from dempa_site.features.citations import rendered_citations
+from dempa_site.features.citations import bibliography_links, rendered_citations
 from dempa_site.features.base import FeatureGenerator
 from dempa_site.paths import RepositoryPaths, safe_relative_path
 from dempa_site.protection.hashes import protected_file_errors
@@ -204,6 +204,7 @@ def copy_public_files(context: StageContext) -> None:
     root = context.paths.root
     copy_site_assets(root, output)
     comparisons = proof_comparisons(context.catalog, indexed_statements(context.catalog))
+    references = bibliography_links(context.catalog)
 
     for manifest_path, paper in context.catalog.selected:
         source_dir = manifest_path.parent
@@ -221,12 +222,13 @@ def copy_public_files(context: StageContext) -> None:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source_dir / relative, target)
             if entry.role == "derived-html":
+                main = paper.html_version and entry.path == paper.html_version.path
                 target.write_text(
                     rendered_public_html(
                         (source_dir / relative).read_text(encoding="utf-8"),
                         revision_link(paper, "../" * (len(relative.parts) - 1)),
-                        comparisons.by_paper.get(paper.slug)
-                        if paper.html_version and entry.path == paper.html_version.path else None,
+                        comparisons.by_paper.get(paper.slug) if main else None,
+                        references.get(paper.slug) if main else None,
                     ),
                     encoding="utf-8",
                 )

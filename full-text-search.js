@@ -1,7 +1,9 @@
 import {pagefind} from "./search-engine.js";
 import {resultItem} from "./search-results.js";
 import {materialSearch} from "./material-search.js";
-import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
+import {literalKey, searchKey, bodyQueries, queryTerms, statementNumber} from "./search-terms.js";
+import {phraseSearch} from "./phrase-search.js";
+import {searchStatements, statementLink} from "./statement-search.js";
 
 (() => {
   const form = document.querySelector("#fulltext-search-form");
@@ -10,6 +12,12 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
   const results = document.querySelector("#fulltext-results");
   const more = document.querySelector("#fulltext-more");
   const reset = document.querySelector("#fulltext-reset");
+  const exact = document.querySelector("#fulltext-exact");
+  const shortcut = document.querySelector("#body-shortcut");
+  const statements = document.querySelector("#statement-matches");
+  const statementResults = document.querySelector("#statement-match-results");
+  const statementStatus = document.querySelector("#statement-match-status");
+  const statementAll = document.querySelector("#statement-all");
   const archive = document.querySelector("#fulltext-archive-link");
   if (!form || !input || !status || !results) return;
 
@@ -17,7 +25,7 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
   const metadataStatus = document.querySelector("#metadata-status");
   const metadataMore = document.querySelector("#metadata-more");
   const catalog = [...document.querySelectorAll("#metadata-results li")].map(row => ({
-    row, text: searchKey(row.dataset.search),
+    row, text: searchKey(row.dataset.search), literal: literalKey(row.dataset.search),
   }));
   let metadataExpanded = false;
 
@@ -25,10 +33,10 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
     if (!metadataPanel) return;
     metadataExpanded = expanded;
     metadataPanel.hidden = !query;
-    const words = queryTerms(query);
+    const words = queryTerms(query, exact.checked);
     let count = 0;
-    for (const {row, text} of catalog) {
-      const match = words.length > 0 && words.every(word => word.test(text));
+    for (const {row, text, literal} of catalog) {
+      const match = words.length > 0 && words.every(word => word.test(exact.checked ? literal : text));
       if (match) count++;
       row.hidden = !match || (!expanded && count > 5);
     }
@@ -44,6 +52,7 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
 
   let request = 0;
   let matches = [];
+  let notice = "";
   let shown = 0;
   let currentQuery = "";
   let ready = false;
@@ -56,7 +65,8 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
         query: currentQuery, shown, metadataExpanded, scrollX: window.scrollX, scrollY: window.scrollY,
         link: [...results.querySelectorAll("a")].indexOf(active),
         materialCount: materials.count(),
-        resultHref: active?.closest("#metadata-results, #material-results") ? active.getAttribute("href") : "",
+        exact: exact.checked,
+        resultHref: active?.closest("#metadata-results, #material-results, #statement-matches") ? active.getAttribute("href") : "",
       },
     }, "");
   };
@@ -64,7 +74,7 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
 
   const materials = materialSearch(saveView);
 
-  async function bodySearch(query) {
+  async function relatedSearch(query) {
     const engine = await pagefind();
     const responses = await Promise.all(bodyQueries(query).map(term => engine.search(term)));
     const unique = new Map();
@@ -74,6 +84,44 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
       }
     }
     return [...unique.values()];
+  }
+
+  async function bodySearch(query, phrase) {
+    // A broad token search for 定理4.2 can otherwise match the unrelated number 42.
+    const broad = !phrase && !statementNumber(query);
+    const [literal, related] = await Promise.allSettled([
+      phraseSearch(query, phrase), broad ? relatedSearch(query) : [],
+    ]);
+    const first = literal.value || [];
+    const seen = new Set(first.map(result => result.id));
+    const rest = (related.value || []).filter(result => !seen.has(result.id));
+    let message = "";
+    if (literal.status === "rejected") message = "語句の索引を読み込めませんでした。再検索してください。";
+    else if (related.status === "rejected") message = "関連検索の索引を読み込めませんでした。再検索してください。";
+    else if (rest.length) message = "語句の一致" + first.length + "件、関連する結果" + rest.length + "件。";
+    return {rows: [...first, ...rest], message};
+  }
+
+  async function showStatements(query, phrase, token) {
+    const params = new URLSearchParams({q: query});
+    if (phrase) params.set("exact", "1");
+    statementAll.href = "../statements/?" + params;
+    try {
+      const {matches} = await searchStatements(query, phrase);
+      if (token !== request || !matches.length) return;
+      for (const {item} of matches.slice(0, 3)) {
+        const row = document.createElement("li");
+        const paper = document.createElement("small");
+        paper.textContent = item.paper_title;
+        row.append(statementLink(item), paper);
+        statementResults.append(row);
+      }
+      statementStatus.textContent = matches.length + "件が一致" + (matches.length > 3 ? "（先頭3件を表示）" : "");
+    } catch {
+      if (token !== request) return;
+      statementStatus.textContent = "定理・定義の索引を読み込めませんでした。再検索してください。";
+    }
+    statements.hidden = false;
   }
 
   async function showMore(token, focusNew = false) {
@@ -87,6 +135,7 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
       status.textContent = matches.length
         ? `${matches.length}件見つかりました。` + (shown < matches.length ? `先頭${shown}件を表示しています。` : "")
         : "一致するHTML本文はありません。";
+      if (notice) status.textContent = (matches.length ? status.textContent : "") + notice;
       if (more) more.hidden = shown >= matches.length;
       if (focusNew) items[0]?.querySelector("h2 a")?.focus();
     } finally {
@@ -99,10 +148,14 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
     const normalized = query.normalize("NFKC").trim();
     currentQuery = normalized;
     matchMetadata(normalized, Boolean(saved?.metadataExpanded));
-    const materialRequest = materials.search(normalized, saved);
+    const phrase = exact.checked;
+    const materialRequest = materials.search(normalized, saved, phrase);
+    statementResults.replaceChildren();
+    statements.hidden = shortcut.hidden = true;
     ready = false;
     results.replaceChildren();
     matches = [];
+    notice = "";
     shown = 0;
     if (more) { more.hidden = true; more.disabled = false; }
     if (archive) archive.href = `../archive/${normalized ? `?q=${encodeURIComponent(normalized)}` : ""}`;
@@ -113,12 +166,16 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
     }
     status.textContent = "検索中です…";
     try {
+      const record = materials.isRecordId(normalized) && await materialRequest;
+      if (token !== request) return;
       const [direct, body] = await Promise.all([materialRequest,
-        materials.isRecordId(normalized) ? materialRequest.then(found => found ? [] : bodySearch(normalized))
-          : bodySearch(normalized)]);
+        record ? {rows: [], message: ""} : bodySearch(normalized, phrase),
+        record ? null : showStatements(normalized, phrase, token)]);
       if (token !== request) return;
       if (direct && !metadataPanel.querySelector("li:not([hidden])")) metadataPanel.hidden = true;
-      matches = body;
+      matches = body.rows;
+      notice = body.message;
+      shortcut.hidden = !matches.length;
       const limit = Number.isInteger(saved?.shown) ? Math.max(20, Math.min(saved.shown, matches.length)) : 20;
       // Restore in normal-sized batches, including when every result was open.
       do {
@@ -130,7 +187,7 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
         requestAnimationFrame(() => {
           if (token !== request) return;
           const link = Number.isInteger(saved.link) ? [...results.querySelectorAll("a")][saved.link] : null;
-          const metaLink = saved.resultHref && [...document.querySelectorAll("#metadata-results a, #material-results a")]
+          const metaLink = saved.resultHref && [...document.querySelectorAll("#metadata-results a, #material-results a, #statement-matches a")]
             .find(item => item.getAttribute("href") === saved.resultHref);
           (metaLink || link)?.focus({preventScroll: true});
           window.scrollTo(saved.scrollX || 0, saved.scrollY);
@@ -145,13 +202,22 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
     }
   }
 
-  const runSearch = (query) => {
+  const runSearch = (query, saved = null) => {
+    const quoted = query.trim().match(/^"(.+)"$/u);
+    if (quoted) {
+      query = quoted[1].trim();
+      input.value = query;
+      exact.checked = true;
+    }
     const url = new URL(window.location.href);
     query.trim() ? url.searchParams.set("q", query) : url.searchParams.delete("q");
-    window.history.replaceState({...window.history.state, fulltextSearch: null}, "", url);
-    search(query);
+    if (exact.checked) url.searchParams.set("exact", "1");
+    else url.searchParams.delete("exact");
+    window.history.replaceState({...window.history.state, fulltextSearch: saved}, "", url);
+    search(query, saved);
   };
 
+  exact.addEventListener("change", () => runSearch(input.value));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     runSearch(input.value);
@@ -161,6 +227,7 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
   });
   reset?.addEventListener("click", () => {
     input.value = "";
+    exact.checked = false;
     runSearch("");
     input.focus();
   });
@@ -177,10 +244,12 @@ import {searchKey, bodyQueries, queryTerms} from "./search-terms.js";
   });
 
   const restore = () => {
-    const query = new URLSearchParams(window.location.search).get("q") || "";
+    const params = new URLSearchParams(window.location.search);
+    const query = params.get("q") || "";
+    exact.checked = params.get("exact") === "1";
     const saved = window.history.state?.fulltextSearch;
     input.value = query;
-    search(query, saved?.query === query.normalize("NFKC").trim() ? saved : null);
+    runSearch(query, saved?.query === query.normalize("NFKC").trim() && saved.exact === exact.checked ? saved : null);
   };
   document.addEventListener("click", event => {
     const link = event.target.closest("a[href]");

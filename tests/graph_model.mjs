@@ -18,6 +18,13 @@ const citations = [{source: "d", target: "a", weight: 2}];
 const directed = visibleGraph({...data, citations}, {...options, citations: true});
 assert.deepEqual(directed.edges, citations);
 assert.deepEqual(directed.nodes.map(n => n.slug), ["a", "d"]);
+for (const q of ["ＡＢＣ 距離", "d"]) {
+  const related = visibleGraph({...data, citations}, {...options, citations: true, q});
+  assert.deepEqual(related.edges, citations);
+  assert.deepEqual(related.nodes.map(n => n.slug), ["a", "d"]);
+  assert.deepEqual(related.matches, [q === "d" ? "d" : "a"]);
+}
+assert.equal(visibleGraph({...data, citations}, {...options, citations: true, q: "unknown"}).nodes.length, 0);
 assert.deepEqual(visibleGraph({...data, citations}, options).edges, data.edges);
 assert.equal(visibleGraph(data, {...options, tags: false, paths: false, explicit: false, orphans: false}).nodes.length, 0);
 assert.deepEqual(visibleGraph(data, {...options, q: "abc 距離"}).nodes.map(n => n.slug), ["a"]);

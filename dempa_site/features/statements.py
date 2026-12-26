@@ -5,12 +5,12 @@ from __future__ import annotations
 import html
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields
 from functools import lru_cache
 from pathlib import Path
 
 from dempa_site.catalog.metadata import SiteCatalog
-from dempa_site.features.statement_text import StatementParser, statement_body
+from dempa_site.features.statement_text import StatementParser, heading_markup, statement_content
 from dempa_site.features.exploration_common import rendered_exploration_page, repository_root
 from dempa_site.features.proof_comparisons import proof_comparisons
 from dempa_site.files import write_json
@@ -59,6 +59,8 @@ class IndexedStatement:
     source: str
     text: str = ""
     excerpt_html: str = ""
+    title_html: str = ""
+    formulas: tuple = ()
 
 
 def _kind_from_title(title: str, fallback: str = "") -> str:
@@ -89,11 +91,12 @@ def _automatic_statements(manifest_path: Path, paper: Paper) -> list[IndexedStat
             if name.startswith("ltx_theorem_"):
                 fallback = _CLASS_KINDS.get(name.removeprefix("ltx_theorem_"), fallback)
         kind = _kind_from_title(title, fallback)
-        text, excerpt = statement_body(node)
+        text, excerpt, formulas = statement_content(node)
         result.append(IndexedStatement(
             identifier=node.get("id"), kind=kind, title=title, paper_slug=paper.slug,
             paper_title=paper.title, href=f"../papers/{paper.slug}/{version.path}#{node.get('id')}",
             source="automatic", text=text, excerpt_html=excerpt,
+            title_html=heading_markup(heading), formulas=formulas,
         ))
     return result
 
@@ -158,6 +161,7 @@ def indexed_statements(catalog: SiteCatalog) -> tuple[IndexedStatement, ...]:
                 source="manual",
                 text=original.text if original else "",
                 excerpt_html=original.excerpt_html if original else "",
+                formulas=original.formulas if original else (),
             )
         for guide in guides.get(paper.slug, []):
             by_id[guide.identifier] = guide
@@ -195,8 +199,9 @@ def _render_statement(item: IndexedStatement, prefix: str, comparison: str) -> s
         href = prefix + href.removeprefix("../")
     excerpt = f'<p class="statement-excerpt">{item.excerpt_html}</p>' if item.excerpt_html else ""
     compare_link = f' · <a href="{comparison}">証明を読み比べる</a>' if comparison else ""
+    rich = " data-formulas" if item.formulas else ""
     return f"""        <li id="statement-{html.escape(item.paper_slug, quote=True)}-{html.escape(item.identifier, quote=True)}" data-kind="{item.kind}" data-year="{item.paper_slug[:4]}" data-paper="{html.escape(item.paper_slug, quote=True)}">
-          <a href="{html.escape(href, quote=True)}" data-claim="{html.escape(item.text, quote=True)}">{html.escape(item.title)}</a>
+          <a href="{html.escape(href, quote=True)}" data-claim="{html.escape(item.text, quote=True)}"{rich}>{item.title_html or html.escape(item.title)}</a>
           {excerpt}
           <span><a href="{prefix}papers/{html.escape(item.paper_slug, quote=True)}/">{html.escape(item.paper_title)}</a> · {source}{compare_link}</span>
         </li>"""
@@ -253,6 +258,7 @@ def _filter_panel(
         <label>原稿<select id="statement-paper"><option value="">すべて</option>{paper_options}</select></label>
         <button id="statement-reset" type="button">条件を消す</button>
       </form>
+      <label class="phrase-choice"><input id="statement-exact" type="checkbox">完全一致</label>
       <p id="statement-filter-status" class="statement-filter-status" role="status" aria-live="polite">{len(statements)}件を表示しています。</p>
     </section>"""
 
@@ -283,8 +289,10 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
       <form id="statement-lookup" class="fulltext-search-form" role="search">
         <label for="lookup-query">名前・主張に含まれる言葉・原稿名</label>
         <div><input id="lookup-query" type="search" name="q" placeholder="例：ウリゾーンの補題"><button>検索</button></div>
+        <label class="phrase-choice"><input id="lookup-exact" type="checkbox" name="exact" value="1">完全一致</label>
       </form>
       <p id="lookup-status" role="status" aria-live="polite"></p>
+      <nav id="lookup-facets" aria-label="一致した項目を種類で絞る" hidden></nav>
       <ol id="lookup-results" class="statement-list" hidden></ol>
       <button type="button" id="lookup-more" class="more-results" hidden>さらに20件表示</button>
       <noscript>種類別・公開年別の索引から各項目を読めます。</noscript>
@@ -351,6 +359,16 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
         )
         year_dir = years_dir / year
         year_dir.mkdir()
+        # Most queries need only the leading excerpts. Load additional MathML
+        # for deeper matches on demand, grouped by publication year.
+        formulas = {
+            f"{item.paper_slug}-{item.identifier}": item.formulas
+            for item in subset if item.formulas
+        }
+        if formulas:
+            (year_dir / "formulas.json").write_text(
+                json.dumps(formulas, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+            )
         (year_dir / "index.html").write_text(
             rendered_exploration_page(
                 title=f"{year}年の定理等索引", eyebrow="STATEMENT BY YEAR",
@@ -366,7 +384,9 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
             "schema_version": 1,
             "counts": counts,
             "statements": [
-                {**asdict(item), "comparison": comparisons.links.get((item.paper_slug, item.identifier), "")}
+                {**{field.name: getattr(item, field.name) for field in fields(item) if field.name != "formulas"},
+                 "has_formulas": bool(item.formulas),
+                 "comparison": comparisons.links.get((item.paper_slug, item.identifier), "")}
                 for item in statements
             ],
         },

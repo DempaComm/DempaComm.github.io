@@ -29,6 +29,24 @@ class PagefindReport:
 CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 
+def phrase_record(identifier: str, record: dict) -> dict:
+    """Keep adjoining words together while preserving Pagefind's heading links."""
+    parts = record["content"].split("\u200b")
+    headings = [(0, "", "")]
+    for anchor in record.get("anchors", []):
+        if re.fullmatch(r"h[1-6]", anchor["element"]) and anchor["text"]:
+            headings.append((anchor["location"], anchor["id"], anchor["text"]))
+    headings.append((len(parts), "", ""))
+    sections = []
+    for (start, anchor, label), (end, _, _) in zip(headings, headings[1:]):
+        text = "".join(parts[start:end]).strip()
+        if text:
+            sections.append([anchor, label, text])
+    meta = {k: v for k, v in record.get("meta", {}).items()
+            if k == "title" or k.startswith("heading_html_")}
+    return {"id": identifier, "url": record["url"], "meta": meta, "sections": sections}
+
+
 def adapt_japanese_queries(bundle: Path) -> None:
     """Bridge the pinned Pagefind 1.5.2 query splitter and its indexed words.
 
@@ -43,11 +61,17 @@ def adapt_japanese_queries(bundle: Path) -> None:
            for source in scripts.values()):
         raise PaperToolError("Pagefindの検索処理が想定と異なります。日本語分割の補正を確認してください")
     words: set[str] = set()
+    phrases = []
     for fragment in sorted((bundle / "fragment").glob("*.pf_fragment")):
         raw = gzip.decompress(fragment.read_bytes()).decode("utf-8")
-        content = json.loads(raw[raw.index("{"):])["content"]
+        record = json.loads(raw[raw.index("{"):])
+        content = record["content"]
+        phrases.append(phrase_record(fragment.stem, record))
         words.update(word for word in re.split(r"[\s\u200b]+", content)
                      if re.fullmatch(r"[\u30a1-\u30fa\u30fc]+", word))
+    phrases.sort(key=lambda item: item["url"], reverse=True)
+    (bundle / "phrases.json").write_text(
+        json.dumps(phrases, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     helper = Path(__file__).with_name("pagefind_query.js").read_text(encoding="utf-8")
     # Pagefind starts a classic worker, so inline the shared helper instead of
     # adding an ES-module import that would silently disable worker searching.
@@ -146,4 +170,6 @@ def build_pagefind_index(
             + ", ".join(f"pagefind/{name}" for name in missing)
         )
     adapt_japanese_queries(bundle)
+    if len(list((bundle / "fragment").glob("*.pf_fragment"))) != len(pages):
+        raise PaperToolError("語句検索の原稿数がHTML版の件数と一致しません")
     return PagefindReport(len(pages), bundle)

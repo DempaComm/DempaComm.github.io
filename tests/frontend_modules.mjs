@@ -5,8 +5,13 @@ const base = pathToFileURL(process.argv[2] + '/');
 const load = path => import(new URL(path, base));
 // Importing every leaf also checks named exports and relative public module paths.
 for (const path of ['graph/graph-dom.js', 'graph/graph-inspector.js', 'graph/graph-view.js',
-  'search-engine.js', 'search-results.js', 'material-search.js']) await load(path);
-const {searchKey, bodyQueries, queryTerms} = await load('search-terms.js');
+  'search-engine.js', 'search-results.js', 'material-search.js', 'phrase-search.js']) await load(path);
+const {searchKey, bodyQueries, queryTerms, statementNumber, literalKey} = await load('search-terms.js');
+assert.equal(literalKey(' Ｕｒｙｓｏｈｎ  ４．２ '), 'urysohn 4.2');
+const [literal] = queryTerms('距離 空間', true);
+assert(literal.test('距離 空間'));
+assert(!literal.test('距離と空間'));
+assert(!queryTerms('Urysohn', true)[0].test('ウリゾーン'));
 const matches = (query, text) => queryTerms(query).every(term => term.test(searchKey(text)));
 for (const query of ['４ページ', '4 頁', 'p. 4']) {
   assert(matches(query, '原本4頁'));
@@ -17,6 +22,8 @@ for (const query of ['定理4.2', '定理 ４．２', 'Theorem 4.2']) {
   assert(matches(query, '定理 4.2'));
   assert(!matches(query, '定理 4.20'));
   assert(!matches(query, '定理 4.2.1'));
+  assert(statementNumber(query).test('Theorem 4.2 (領域不変性定理)'));
+  assert(!statementNumber(query).test('定理 42、定理 4.20、定理 4.2.1'));
 }
 const {statementEntry} = await load('statement-search.js');
 const entry = statementEntry({title: '例 7.2', paper_title: 'Urysohn', text: '仮定。後半で等長埋め込みを扱う。'});

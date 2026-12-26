@@ -82,9 +82,35 @@ def _body_parts(node):
             yield child.tail, None
 
 
-def statement_body(node: ET.Element) -> tuple[str, str]:
+def heading_markup(node: ET.Element) -> str:
+    """Retain only heading prose and safe formula markup, never a source link."""
+    if node.find(".//math") is None:
+        return ""
+    return "".join(math or html.escape(value) for value, math in _body_parts(node)).strip()
+
+
+def statement_content(node: ET.Element) -> tuple[str, str, tuple]:
     parts = list(_body_parts(node))
     text = " ".join("".join(value for value, _ in parts).split())
+    # Keep the searchable text byte-for-byte equivalent to the existing index.
+    # Formula positions use UTF-16 code units, as in String.slice in browsers.
+    formulas = []
+    offset = 0
+    space = False
+    for value, math in parts:
+        if not value:
+            continue
+        piece = " ".join(value.split())
+        if not piece:
+            space = True
+            continue
+        if offset and (space or value[0].isspace()):
+            offset += 1
+        end = offset + len(piece.encode("utf-16-le")) // 2
+        if math:
+            formulas.append((offset, end, math))
+        space = value[-1].isspace()
+        offset = end
     excerpt = []
     length = 0
     for value, math in parts:
@@ -106,4 +132,9 @@ def statement_body(node: ET.Element) -> tuple[str, str]:
         length += len(prefix)
         if stop:
             break
-    return text, "".join(excerpt).strip()
+    return text, "".join(excerpt).strip(), tuple(formulas)
+
+
+def statement_body(node: ET.Element) -> tuple[str, str]:
+    text, excerpt, _ = statement_content(node)
+    return text, excerpt

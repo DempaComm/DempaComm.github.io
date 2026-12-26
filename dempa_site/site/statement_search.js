@@ -1,40 +1,123 @@
-import {searchKey} from "./search-terms.js";
+import {literalKey, queryTerms, searchKey} from "./search-terms.js";
+import {headingNodes} from "./search-results.js";
 
-// All three directories use the same fields. A proof or an adjacent statement
-// must never cause a match. The original MathML excerpt remains in the DOM.
-export function statementEntry(item) {
-  const title = searchKey(item.title);
-  const header = title + " " + searchKey(item.paper_title);
-  const body = searchKey(item.text);
-  return {item, title, header, body, search: header + " " + body};
+let directory;
+const formulas = new Map();
+
+function json(path) {
+  return fetch(new URL(path, import.meta.url)).then(response => {
+    if (!response.ok) throw new Error(response.statusText);
+    return response.json();
+  });
 }
 
-function passage(text, start, length) {
+// All directories share the same fields. A proof or an adjacent statement
+// must never cause a match.
+export function statementEntry(item, exact = false) {
+  const key = exact ? literalKey : searchKey;
+  const title = key(item.title);
+  const header = title + "\n" + key(item.paper_title);
+  const body = key(item.text);
+  return {item, title, header, body, search: header + "\n" + body, key};
+}
+
+export async function searchStatements(query, exact = false) {
+  directory ||= json("statements/statements.json").then(({statements}) =>
+    statements.map(item => statementEntry(item))).catch(error => { directory = null; throw error; });
+  const terms = queryTerms(query, exact);
+  const all = await directory;
+  const matches = (exact ? all.map(entry => statementEntry(entry.item, true)) : all)
+    .filter(entry => terms.every(term => term.test(entry.search)));
+  const inTitle = entry => Number(terms.every(term => term.test(entry.title)));
+  matches.sort((a, b) => inTitle(b) - inTitle(a));
+  return {terms, matches};
+}
+
+export function statementLink(item) {
+  const link = document.createElement("a");
+  link.href = item.href;
+  if (item.title_html) link.append(headingNodes(item.title_html));
+  else link.textContent = item.title;
+  return link;
+}
+
+async function mathFor(item) {
+  if (!item.has_formulas) return [];
+  const year = item.paper_slug.slice(0, 4);
+  if (!formulas.has(year)) {
+    formulas.set(year, json("statements/years/" + year + "/formulas.json")
+      .catch(error => { formulas.delete(year); throw error; }));
+  }
+  const map = await formulas.get(year);
+  const spans = map[item.paper_slug + "-" + item.identifier];
+  if (!spans) throw new Error("数式の位置を取得できませんでした。");
+  return spans;
+}
+
+// Even when name aliases or number spacing change the length, slice only
+// the original string. Formula positions refer to its UTF-16 offsets.
+function matchRange(entry, term) {
+  const text = entry.item.text;
+  const literal = term.exec(text);
+  if (literal) return [literal.index, literal.index + literal[0].length];
+  const hit = term.exec(entry.body);
+  let start = Math.min(text.length, hit.index);
+  let end = Math.min(text.length, start + hit[0].length);
+  while (!term.test(entry.key(text.slice(start, end))) && (start > 0 || end < text.length)) {
+    start = Math.max(0, start - 8);
+    end = Math.min(text.length, end + 8);
+  }
+  while (start < end && term.test(entry.key(text.slice(start + 1, end)))) start++;
+  while (end > start && term.test(entry.key(text.slice(start, end - 1)))) end--;
+  return [start, end];
+}
+
+function passage(text, start, end, spans) {
   const p = document.createElement("p");
   p.className = "statement-excerpt statement-match";
   const left = Math.max(0, start - 42);
-  const end = start + length;
-  const mark = document.createElement("mark");
-  mark.textContent = text.slice(start, end);
-  p.append((left ? "…" : "") + text.slice(left, start), mark,
-    text.slice(end, end + 48) + (text.length > end + 48 ? "…" : ""));
+  const right = Math.min(text.length, end + 48);
+  if (left) p.append("…");
+  const appendText = (from, to) => {
+    if (from >= to) return;
+    if (from < start) p.append(text.slice(from, Math.min(to, start)));
+    if (from < end && to > start) {
+      const mark = document.createElement("mark");
+      mark.textContent = text.slice(Math.max(from, start), Math.min(to, end));
+      p.append(mark);
+    }
+    if (to > end) p.append(text.slice(Math.max(from, end), to));
+  };
+  let cursor = left;
+  for (const [first, last, markup] of spans) {
+    if (last <= left) continue;
+    if (first >= right) break;
+    appendText(cursor, first);
+    const rendered = headingNodes(markup);
+    if (first < end && last > start) rendered.firstElementChild?.classList.add("formula-match");
+    p.append(rendered);
+    cursor = last;
+  }
+  appendText(cursor, right);
+  if (right < text.length) p.append("…");
   return p;
 }
 
-export function showPassage(row, entry, terms) {
+const latest = new WeakMap();
+export async function showPassage(row, entry, terms) {
+  const token = {};
+  latest.set(row, token);
   row.querySelectorAll(".statement-match").forEach(p => p.remove());
   const excerpt = row.querySelector(".statement-excerpt");
   if (excerpt) {
     for (const mark of excerpt.querySelectorAll("mark")) mark.replaceWith(mark.textContent);
     excerpt.normalize();
   }
-  if (!terms.length) return;
-  const visible = searchKey(excerpt?.textContent || "");
+  const visible = entry.key(excerpt?.textContent || "");
   const source = row.querySelector(":scope > span");
+  const missing = [];
   for (const term of terms) {
     if (term.test(entry.header) || !term.test(entry.body)) continue;
-    // Only wrap ordinary prose. Never split a math element or add markup
-    // supplied by a query. Use the original spelling when possible.
     if (term.test(visible) && excerpt) {
       for (const node of [...excerpt.childNodes]) {
         if (node.nodeType !== Node.TEXT_NODE) continue;
@@ -47,10 +130,21 @@ export function showPassage(row, entry, terms) {
         tail.replaceWith(mark);
         break;
       }
-      continue;
+    } else missing.push(term);
+  }
+  if (!missing.length) return;
+  try {
+    const spans = await mathFor(entry.item);
+    if (latest.get(row) !== token) return;
+    for (const term of missing) {
+      const [start, end] = matchRange(entry, term);
+      source.before(passage(entry.item.text, start, end, spans));
     }
-    const text = term.test(entry.item.text) ? entry.item.text : entry.body;
-    const match = term.exec(text);
-    source.before(passage(text, match.index, match[0].length));
+  } catch {
+    if (latest.get(row) !== token) return;
+    const p = document.createElement("p");
+    p.className = "statement-match";
+    p.textContent = "一致箇所の数式を読み込めませんでした。見出しから本文を開けます。";
+    source.before(p);
   }
 }

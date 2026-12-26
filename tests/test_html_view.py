@@ -8,6 +8,14 @@ from dempa_site.site.html_view import rendered_public_html
 
 
 class PublicHTMLViewTest(unittest.TestCase):
+    def test_archive_link_belongs_to_one_reference_and_keeps_original(self):
+        first = '<li id="bib.bib1" class="ltx_bibitem"><a href="https://example.net/">原記事</a>'
+        second = '<li id="bib.bib2" class="ltx_bibitem">別の文献</li>'
+        link = '<a class="archive-reference" data-pagefind-ignore href="/papers/target/">数識電収で読む</a>'
+        markup = rendered_public_html(first + "</li>" + second, references={"bib.bib1": link})
+        self.assertIn(first + link + "</li>" + second, markup)
+        self.assertEqual(1, markup.count("archive-reference"))
+
     def test_preserves_mathml_and_prose_while_scoping_search(self) -> None:
         math = '<math display="inline"><mrow><mi>α</mi><mo>&lt;</mo><mn>2</mn></mrow></math>'
         source = (

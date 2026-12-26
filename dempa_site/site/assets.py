@@ -22,6 +22,7 @@ PACKAGE_SCRIPTS = {
     "html-reader.js": "html_reader.js",
     "discovery.js": "discovery.js",
     "search-engine.js": "search_engine.js",
+    "phrase-search.js": "phrase_search.js",
     "search-results.js": "search_results.js",
     "statement-lookup.js": "statement_lookup.js",
     "statement-search.js": "statement_search.js",

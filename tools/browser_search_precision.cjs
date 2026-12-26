@@ -1,0 +1,91 @@
+// Check integrated search against published papers, not just synthetic tokens.
+const assert = require('node:assert/strict');
+
+module.exports = async function searchPrecision(page, go, report, width) {
+  const find = selector => page.locator(selector);
+  const fits = async () => assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2),
+    'Page overflows at ' + width + 'px on ' + page.url());
+  const ready = () => page.waitForFunction(() => {
+    const message = document.querySelector('#fulltext-status')?.textContent;
+    return message && !/検索中|入力してください/.test(message);
+  });
+  const submit = async query => {
+    await find('#fulltext-query').fill(query);
+    await find('#fulltext-query').press('Enter');
+    await ready();
+  };
+  const hits = find('#fulltext-results h2 a');
+  await go('/');
+  await find('#home-exact').check();
+  await find('#home-query').fill('コンパクト開位相');
+  await find('#home-query').press('Enter');
+  await page.waitForURL(url => url.pathname === '/search/' && url.searchParams.get('exact') === '1');
+  await ready();
+  assert(await find('#fulltext-exact').isChecked());
+  assert.equal(await hits.count(), 3);
+  const direct = await hits.evaluateAll(links => links.map(a => a.pathname));
+  assert.equal(new Set(direct).size, 3);
+  await fits();
+  await find('#fulltext-exact').uncheck();
+  await ready();
+  assert.match(await find('#fulltext-status').textContent(), /語句の一致3件、関連する結果/);
+  assert.deepEqual(await hits.evaluateAll(links => links.slice(0, 3).map(a => a.pathname)), direct);
+  await submit('"コンパクト開位相"');
+  assert.equal(await hits.count(), 3);
+  assert.equal(new URL(page.url()).searchParams.get('exact'), '1');
+  await find('#fulltext-reset').click();
+  assert(!(await find('#fulltext-exact').isChecked()));
+  assert(!new URL(page.url()).searchParams.has('exact'));
+  await submit('等長埋め込み');
+  assert.equal(await hits.count(), 3);
+  assert.equal(await find('#fulltext-results > li > p mark').count(), 3);
+  assert.match(await find('#statement-match-status').textContent(), /^16件/);
+  await fits();
+  await submit('定理4.2');
+  assert.equal(await hits.count(), 1);
+  assert.equal(await find('#statement-match-results a').count(), 1);
+  assert.match(await find('#statement-match-results a').innerText(), /領域不変性定理/);
+  assert.match(await find('#fulltext-results .fulltext-passages a').first().innerText(), /領域不変性定理/);
+  const passage = await hits.first().evaluate(a => a.href);
+  await find('#statement-match-results a').click();
+  await page.waitForURL(url => url.hash === '#S4.Thmthm2');
+  await find('[id="S4.Thmthm2"]').waitFor();
+  assert.equal(new URL(passage).hash, '#' + await find('[id="S4.Thmthm2"] > .ltx_title').getAttribute('id'));
+  report.checks.push(width + 'px contiguous phrases, exact mode and theorem number links');
+
+  await go('/statements/?q=距離空間&exact=1');
+  const definitions = find('#lookup-facets a[href*="kinds/definition/"]');
+  await definitions.waitFor();
+  assert.match(await definitions.innerText(), /50件/);
+  const year = new URL(await find('.statement-year-directory a').first().evaluate(a => a.href));
+  assert.equal(year.searchParams.get('q'), '距離空間');
+  assert.equal(year.searchParams.get('exact'), '1');
+  await fits();
+  await definitions.click();
+  await page.waitForFunction(() => document.querySelector('#statement-query')?.value === '距離空間');
+  assert(await find('#statement-exact').isChecked());
+  assert.equal(await find('.statement-list li[data-kind]:visible').count(), 50);
+  await fits();
+  report.checks.push(width + 'px statement facets, result counts and preserved query');
+
+  await go('/graph/?citations=1&q=多項式に関する一致の定理');
+  await find('.graph-connection.citation').first().waitFor({state: 'attached'});
+  assert.equal(await find('.graph-connection.citation').count(), 3);
+  assert.equal(await find('#paper-graph [data-graph-slug]').count(), 4);
+  assert.match(await find('#graph-count').textContent(), /一致 1件/);
+  await go('/papers/2021-03-25-01/html/#S1');
+  await find('.reader-toc summary mfrac').first().waitFor({state: 'attached'});
+  assert.equal(await find('.reader-toc math[id], .reader-toc math [id]').count(), 0);
+  await find('.reader-toc summary').click();
+  assert(await find('.reader-toc nav a[href="#S1"] mfrac').count() > 0);
+  await fits();
+  await go('/papers/2022-03-12-02/html/');
+  await find('.reader-toc summary').click();
+  await find('.reader-toc nav a[href="#bib"]').click();
+  await page.waitForFunction(() => document.querySelector('.reader-toc summary').textContent.includes('参考文献'));
+  const reference = find('[id="bib.bib3"] .archive-reference');
+  assert.equal(await reference.getAttribute('href'), '/papers/2021-02-28-01/');
+  await reference.click();
+  await page.waitForURL(url => url.pathname === '/papers/2021-02-28-01/');
+  report.checks.push(width + 'px citation neighbours, MathML contents, bibliography and archive target');
+};

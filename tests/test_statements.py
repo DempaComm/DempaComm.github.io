@@ -9,7 +9,7 @@ from unittest.mock import patch
 from dempa_site.catalog.metadata import collect_metadata
 from dempa_site.features import statements as statements_feature
 from dempa_site.features.statements import generate_statements, indexed_statements
-from dempa_site.features.statement_text import StatementParser, statement_body
+from dempa_site.features.statement_text import StatementParser, statement_body, statement_content
 from dempa_site.features.paper_capabilities import paper_capabilities
 from dempa_site.manifests.model import Paper
 
@@ -97,6 +97,18 @@ class StatementIndexTest(unittest.TestCase):
         self.assertNotIn('href="#ex"', excerpt)
         self.assertNotIn('id="m1"', excerpt)
         self.assertNotIn("次の文", excerpt)
+
+    def test_math_spans_follow_javascript_offsets_beyond_the_excerpt(self):
+        parser = StatementParser()
+        parser.feed('<div class="ltx_theorem"><p>𝑋 についての主張．</p>'
+                    '<p>  さらに <math id="bad" alttext="x^2"><msup><mi>x</mi><mn>2</mn></msup></math>'
+                    ' と <math><mi>𝑌</mi></math> をとる．</p></div>')
+        text, excerpt, spans = statement_content(parser.trees[0])
+        self.assertNotIn("msup", excerpt)
+        raw = text.encode("utf-16-le")
+        self.assertEqual(["x^2", "𝑌"], [raw[2*i:2*j].decode("utf-16-le") for i, j, _ in spans])
+        self.assertNotIn("bad", spans[0][2])
+        self.assertIn("<msup>", spans[0][2])
 
     def test_statement_sort_uses_document_positions_even_with_opaque_anchors(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -1,4 +1,4 @@
-import {queryTerms, searchKey} from "./search-terms.js";
+import {literalKey, queryTerms, searchKey} from "./search-terms.js";
 
 const indexes = new Map();
 const identifier = text => searchKey(text).replace(/[\s‐‑−–-]/g, "");
@@ -63,7 +63,7 @@ export function materialSearch(save) {
     save();
   });
 
-  async function search(query, saved) {
+  async function search(query, saved, phrase = false) {
     const serial = ++version;
     rows = [];
     list.replaceChildren();
@@ -75,10 +75,15 @@ export function materialSearch(save) {
     if (serial !== version) return false;
     const unavailable = sources.filter((_, i) => all[i].status === "rejected").map(link => link.textContent);
     warning = unavailable.length ? "。「" + unavailable.join("」「") + "」を読み込めませんでした。再検索してください。" : "";
-    const entries = all.flatMap(entry => entry.status === "fulfilled" ? entry.value : []);
+    const gathered = all.flatMap(entry => entry.status === "fulfilled" ? entry.value : []);
+    const entries = !phrase ? gathered : gathered.map(row => ({
+      ...row, titleKey: literalKey(row.title),
+      heading: [row.id, row.title, row.byline, row.source].map(value => literalKey(value || "")).join("\n"),
+      content: literalKey(row.text),
+    }));
     const key = identifier(query);
     const exact = entries.filter(row => row.key === key);
-    terms = queryTerms(query);
+    terms = queryTerms(query, phrase);
     // A document number is a lookup, not a loose match on digits in unrelated papers.
     const direct = exact.length && (isRecordId(query) || /^(ref|match|note|afterword)-/i.test(query));
     const rank = row => Number(terms.every(term => term.test(row.heading))) * 2

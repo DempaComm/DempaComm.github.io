@@ -25,9 +25,26 @@ export const searchKey = text => fold(text)
   .replace(/(?<![a-z])p\.\s*(\d+)(?![\d.]|頁)/gu, "$1頁")
   .replace(/(\d+)\s*(?:ページ|頁)/gu, "$1頁");
 
+export const literalKey = text => text.normalize("NFKC").toLocaleLowerCase("ja").replace(/\s+/gu, " ").trim();
+
+// Numbered headings need a decimal point even when Pagefind would drop it.
+export function statementNumber(query) {
+  const key = searchKey(query);
+  for (const [name, label] of Object.entries(labels)) {
+    if (!key.startsWith(label)) continue;
+    const number = key.slice(label.length);
+    if (/^\d+(?:\.\d+)*$/.test(number)) {
+      return new RegExp("(?:" + label + "|\\b" + name + ")\\s*" +
+        number.replaceAll(".", "\\.") + "(?!\\d|\\.\\d)", "iu");
+    }
+  }
+  return null;
+}
+
 // Match a whole page or statement number, while keeping ordinary partial words.
-export function queryTerms(query) {
-  return searchKey(query).split(/\s+/).filter(Boolean).map(word => {
+export function queryTerms(query, exact = false) {
+  const words = exact ? [literalKey(query)] : searchKey(query).split(/\s+/);
+  return words.filter(Boolean).map(word => {
     const literal = word.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
     const left = /^\d/.test(word) ? "(?<!\\d|\\d\\.)" : "";
     const right = /\d$/.test(word) ? "(?!\\d|\\.\\d)" : "";

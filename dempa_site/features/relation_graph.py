@@ -184,7 +184,7 @@ def generate_relation_graph(catalog: SiteCatalog, output: Path) -> None:
               <fieldset><legend>表示する線</legend><label class="graph-check"><input id="graph-tags" type="checkbox" checked><span class="graph-line-key tags"></span>共通タグ</label><label class="graph-check"><input id="graph-paths" type="checkbox" checked><span class="graph-line-key paths"></span>読書経路</label><label class="graph-check"><input id="graph-explicit" type="checkbox" checked><span class="graph-line-key explicit"></span>明示された関係</label></fieldset>
               <label class="graph-check"><input id="graph-orphans" type="checkbox" checked>線のない原稿も表示</label>
               <label class="graph-check"><input id="graph-citations" type="checkbox">引用だけを表示</label>
-              <p class="graph-small">矢印は引用した原稿から引用された原稿に向かいます。参考文献の元記事URLで照合しています。</p>
+              <p class="graph-small">検索した原稿の引用元と引用先も表示します。矢印は引用した原稿から引用された原稿に向かいます。参考文献の元記事URLで照合しています。</p>
               <label>原稿名<select id="graph-labels"><option value="auto">拡大に合わせて表示</option><option value="all">すべて表示</option><option value="none">選択した原稿だけ</option></select></label>
               <label>配置の広がり<input id="graph-spacing" type="range" min="70" max="160" value="100"></label>
               <div class="graph-pan-controls" role="group" aria-label="関係図の表示位置"><button type="button" data-pan-x="-1" data-pan-y="0" aria-label="関係図の左側を見る">←</button><button type="button" data-pan-x="0" data-pan-y="-1" aria-label="関係図の上側を見る">↑</button><button type="button" data-pan-x="0" data-pan-y="1" aria-label="関係図の下側を見る">↓</button><button type="button" data-pan-x="1" data-pan-y="0" aria-label="関係図の右側を見る">→</button></div>
