@@ -102,10 +102,10 @@ def tag_href(tag: str, prefix: str = "") -> str:
     return f"{prefix}tags/{quote(tag, safe='')}/"
 
 
-def paper_search_text(manifest: Paper) -> str:
+def paper_search_text(manifest: Paper, *, expand: bool = True) -> str:
     terms = " ".join([manifest.title, manifest.summary, manifest.published_at_text[:10], manifest.slug,
                       *manifest.tags, *manifest.keywords])
-    return expanded_search_terms(terms).casefold()
+    return (expanded_search_terms(terms) if expand else terms).casefold()
 
 
 def paper_card(manifest: Paper, prefix: str = "", *, compact: bool = False) -> str:

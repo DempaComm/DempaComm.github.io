@@ -8,11 +8,14 @@ import re
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
+from bisect import bisect_right
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Sequence
 
 from dempa_site.errors import PaperToolError
+from dempa_site.features.statement_text import math_markup
 
 
 # Date-shaped canonical slugs exclude compatibility copies such as
@@ -29,7 +32,47 @@ class PagefindReport:
 CommandRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 
-def phrase_record(identifier: str, record: dict) -> dict:
+def _formula_ranges(parts: list[str], headings: list[tuple], anchors: list[dict],
+                    source: str) -> tuple[dict, list]:
+    """Align the Pagefind words with MathML, never guess at unmatched tokens."""
+    nodes = {}
+    for raw in re.findall(r"<math\b.*?</math>", source, re.S):
+        node = ET.fromstring(raw)
+        if node.get("id"):
+            nodes[node.get("id")] = node
+    starts = [offset for offset, _, _ in headings]
+    offsets = [0]
+    for part in parts:
+        offsets.append(offsets[-1] + len(part.encode("utf-16-le")) // 2)
+    ranges, formulas = {}, []
+    for anchor in anchors:
+        node = nodes.get(anchor["id"])
+        if node is None:
+            continue
+        location = anchor["location"]
+        section = bisect_right(starts, location) - 1
+        start, key, _ = headings[section]
+        expected = "".join(node.itertext()).strip()
+        if not expected:
+            continue
+        sample = "".join(parts[location:min(starts[section + 1], location + len(expected) + 6)])
+        value = sample.lstrip()
+        if not value.startswith(expected):
+            # Spaces around mathematical tokens can change during indexing.
+            pattern = r"\s*".join(re.escape(c) for c in expected if not c.isspace())
+            match = re.match(pattern, value)
+            if not match:
+                continue
+            expected = match[0]
+        first = offsets[location] - offsets[start] + len(sample) - len(value)
+        first -= len(parts[start]) - len(parts[start].lstrip())
+        last = first + len(expected.encode("utf-16-le")) // 2
+        ranges.setdefault(key, []).append([first, last, len(formulas)])
+        formulas.append(math_markup(node))
+    return ranges, formulas
+
+
+def phrase_record(identifier: str, record: dict, bundle: Path | None = None) -> dict:
     """Keep adjoining words together while preserving Pagefind's heading links."""
     parts = record["content"].split("\u200b")
     headings = [(0, "", "")]
@@ -44,7 +87,21 @@ def phrase_record(identifier: str, record: dict) -> dict:
             sections.append([anchor, label, text])
     meta = {k: v for k, v in record.get("meta", {}).items()
             if k == "title" or k.startswith("heading_html_")}
-    return {"id": identifier, "url": record["url"], "meta": meta, "sections": sections}
+    result = {"id": identifier, "url": record["url"], "meta": meta, "sections": sections}
+    anchors = [a for a in record.get("anchors", []) if a["element"] == "math"]
+    if anchors and bundle:
+        path = record["url"].strip("/") + "/index.html"
+        if not re.fullmatch(r"papers/20\d\d-\d\d-\d\d-\d\d/html/index\.html", path):
+            raise PaperToolError("数式検索の対象が主HTML版と一致しません")
+        source = (bundle.parent / path).read_text(encoding="utf-8")
+        ranges, formulas = _formula_ranges(parts, headings, anchors, source)
+        if formulas:
+            result["ranges"] = ranges
+            directory = bundle / "math"
+            directory.mkdir(exist_ok=True)
+            (directory / f"{identifier}.json").write_text(
+                json.dumps(formulas, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return result
 
 
 def adapt_japanese_queries(bundle: Path) -> None:
@@ -66,7 +123,7 @@ def adapt_japanese_queries(bundle: Path) -> None:
         raw = gzip.decompress(fragment.read_bytes()).decode("utf-8")
         record = json.loads(raw[raw.index("{"):])
         content = record["content"]
-        phrases.append(phrase_record(fragment.stem, record))
+        phrases.append(phrase_record(fragment.stem, record, bundle))
         words.update(word for word in re.split(r"[\s\u200b]+", content)
                      if re.fullmatch(r"[\u30a1-\u30fa\u30fc]+", word))
     phrases.sort(key=lambda item: item["url"], reverse=True)

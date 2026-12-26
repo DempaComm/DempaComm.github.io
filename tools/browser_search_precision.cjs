@@ -39,10 +39,12 @@ module.exports = async function searchPrecision(page, go, report, width) {
   await submit('等長埋め込み');
   assert.equal(await hits.count(), 3);
   assert.equal(await find('#fulltext-results > li > p mark').count(), 3);
+  await find('#statement-match-results a').first().waitFor();
   assert.match(await find('#statement-match-status').textContent(), /^16件/);
   await fits();
   await submit('定理4.2');
   assert.equal(await hits.count(), 1);
+  await find('#statement-match-results a').first().waitFor();
   assert.equal(await find('#statement-match-results a').count(), 1);
   assert.match(await find('#statement-match-results a').innerText(), /領域不変性定理/);
   assert.match(await find('#fulltext-results .fulltext-passages a').first().innerText(), /領域不変性定理/);

@@ -8,6 +8,14 @@ from dempa_site.site.html_view import rendered_public_html
 
 
 class PublicHTMLViewTest(unittest.TestCase):
+    def test_supply_missing_pdf_in_reader_nav_without_replacing_other_versions(self):
+        nav = '<nav aria-label="HTML版の案内"><a href="../src.tex">TeXソース</a></nav>'
+        self.assertNotIn('main.pdf', rendered_public_html(nav))
+        result = rendered_public_html(nav, '<a href="../#revision">変更点</a>', pdf_href="../main.pdf")
+        self.assertIn('<a href="../main.pdf">PDFを読む</a> <a href="../#revision">変更点</a>', result)
+        existing = nav.replace("src.tex", "published.pdf")
+        self.assertEqual(existing, rendered_public_html(existing, pdf_href="../main.pdf"))
+
     def test_archive_link_belongs_to_one_reference_and_keeps_original(self):
         first = '<li id="bib.bib1" class="ltx_bibitem"><a href="https://example.net/">原記事</a>'
         second = '<li id="bib.bib2" class="ltx_bibitem">別の文献</li>'

@@ -223,12 +223,14 @@ def copy_public_files(context: StageContext) -> None:
             shutil.copy2(source_dir / relative, target)
             if entry.role == "derived-html":
                 main = paper.html_version and entry.path == paper.html_version.path
+                prefix = "../" * (len(relative.parts) - 1)
                 target.write_text(
                     rendered_public_html(
                         (source_dir / relative).read_text(encoding="utf-8"),
-                        revision_link(paper, "../" * (len(relative.parts) - 1)),
+                        revision_link(paper, prefix),
                         comparisons.by_paper.get(paper.slug) if main else None,
                         references.get(paper.slug) if main else None,
+                        pdf_href=prefix + "main.pdf" if has_pdf(paper) else "",
                     ),
                     encoding="utf-8",
                 )

@@ -1,5 +1,5 @@
 import {headingNodes} from "./search-results.js";
-import {searchStatements, showPassage, statementLink} from "./statement-search.js";
+import {matchLabel, searchStatements, showPassage, statementLink} from "./statement-search.js";
 
 const form = document.querySelector("#statement-lookup");
 const input = document.querySelector("#lookup-query");
@@ -7,6 +7,7 @@ const list = document.querySelector("#lookup-results");
 const status = document.querySelector("#lookup-status");
 const more = document.querySelector("#lookup-more");
 const exact = document.querySelector("#lookup-exact");
+const claims = document.querySelector("#lookup-claims");
 const facets = document.querySelector("#lookup-facets");
 const cards = [...document.querySelectorAll(".statement-shortcuts a, .statement-year-directory a")].map(link => {
   const path = link.getAttribute("href");
@@ -16,10 +17,11 @@ const cards = [...document.querySelectorAll(".statement-shortcuts a, .statement-
 });
 let generation = 0;
 let matches = [];
+let direct = 0;
 let terms = [];
 
 function save(link = document.activeElement) {
-  const lookup = {query: input.value.trim(), exact: exact.checked, count: list.children.length, y: scrollY,
+  const lookup = {query: input.value.trim(), exact: exact.checked, claims: claims.checked, count: list.children.length, y: scrollY,
     link: [...list.querySelectorAll("a")].indexOf(link)};
   history.replaceState({...history.state, lookup}, "");
 }
@@ -33,6 +35,7 @@ function updateDirectory(query, ready) {
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (exact.checked) params.set("exact", "1");
+  if (claims.checked) params.set("claims", "1");
   for (const {link, path, scope, key, label, total} of cards) {
     const count = counts.get(key) || 0;
     link.setAttribute("href", path + (params.size ? "?" + params : ""));
@@ -62,6 +65,7 @@ async function showMore(focus = false, count = 20) {
       row.append(excerpt);
     }
     const source = document.createElement("span");
+    if (!entry.rank) source.append(matchLabel(entry, terms) + " · ");
     const paper = document.createElement("a");
     paper.href = "../papers/" + encodeURIComponent(item.paper_slug) + "/";
     paper.textContent = item.paper_title;
@@ -84,6 +88,9 @@ async function showMore(focus = false, count = 20) {
   status.textContent = matches.length
     ? matches.length + "件が一致（" + list.children.length + "件表示）"
     : "一致する項目はありません。";
+  if (direct < matches.length) {
+    status.textContent += "　見出し・主張 " + direct + "件／原稿名による一致 " + (matches.length - direct) + "件";
+  }
   if (focus) list.children[start]?.querySelector("a")?.focus();
   await Promise.all(passages);
 }
@@ -96,6 +103,8 @@ async function lookup(saved = null) {
   else url.searchParams.delete("q");
   if (exact.checked) url.searchParams.set("exact", "1");
   else url.searchParams.delete("exact");
+  if (claims.checked) url.searchParams.set("claims", "1");
+  else url.searchParams.delete("claims");
   history.replaceState({...history.state, lookup: saved}, "", url);
   matches = [];
   updateDirectory(query, false);
@@ -104,9 +113,9 @@ async function lookup(saved = null) {
   status.textContent = query ? "索引を検索しています…" : "";
   if (!query) return;
   try {
-    const found = await searchStatements(query, exact.checked);
+    const found = await searchStatements(query, exact.checked, claims.checked);
     if (token !== generation) return;
-    ({terms, matches} = found);
+    ({terms, matches, direct} = found);
     updateDirectory(query, true);
     await showMore(false, Math.max(20, saved?.count || 0));
     if (saved) requestAnimationFrame(() => {
@@ -122,13 +131,15 @@ async function lookup(saved = null) {
 function restore() {
   input.value = new URLSearchParams(location.search).get("q") || "";
   exact.checked = new URLSearchParams(location.search).get("exact") === "1";
+  claims.checked = new URLSearchParams(location.search).get("claims") === "1";
   const saved = history.state?.lookup;
-  lookup(saved?.query === input.value && saved?.exact === exact.checked ? saved : null);
+  lookup(saved?.query === input.value && saved.exact === exact.checked && saved.claims === claims.checked ? saved : null);
 }
 
 form.addEventListener("submit", event => { event.preventDefault(); lookup(); });
 input.addEventListener("input", () => lookup());
 exact.addEventListener("change", () => lookup());
+claims.addEventListener("change", () => lookup());
 more.addEventListener("click", () => { showMore(true); save(); });
 list.addEventListener("click", event => save(event.target.closest("a")));
 window.addEventListener("pagehide", () => { if (list.children.length) save(); });

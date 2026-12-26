@@ -16,21 +16,37 @@ function json(path) {
 export function statementEntry(item, exact = false) {
   const key = exact ? literalKey : searchKey;
   const title = key(item.title);
-  const header = title + "\n" + key(item.paper_title);
+  const paper = key(item.paper_title);
   const body = key(item.text);
-  return {item, title, header, body, search: header + "\n" + body, key};
+  const symbols = (item.symbols || []).map(literalKey);
+  const claim = [title, body, ...symbols].join("\n");
+  return {item, title, paper, body, symbols, claim, search: claim + "\n" + paper, key};
 }
 
-export async function searchStatements(query, exact = false) {
+export function statementRank(entry, terms) {
+  if (terms.every(term => term.test(entry.title))) return 2;
+  if (terms.every(term => term.test(entry.claim))) return 1;
+  return terms.every(term => term.test(entry.search)) ? 0 : -1;
+}
+
+export function matchLabel(entry, terms) {
+  return terms.every(term => term.test(entry.paper))
+    ? "原稿名のみ一致" : "原稿名を含めて一致";
+}
+
+export async function searchStatements(query, exact = false, claimsOnly = false) {
   directory ||= json("statements/statements.json").then(({statements}) =>
     statements.map(item => statementEntry(item))).catch(error => { directory = null; throw error; });
   const terms = queryTerms(query, exact);
   const all = await directory;
-  const matches = (exact ? all.map(entry => statementEntry(entry.item, true)) : all)
-    .filter(entry => terms.every(term => term.test(entry.search)));
-  const inTitle = entry => Number(terms.every(term => term.test(entry.title)));
-  matches.sort((a, b) => inTitle(b) - inTitle(a));
-  return {terms, matches};
+  const matches = [];
+  for (const normal of all) {
+    const entry = exact ? statementEntry(normal.item, true) : normal;
+    const rank = statementRank(entry, terms);
+    if (rank >= (claimsOnly ? 1 : 0)) matches.push({...entry, rank});
+  }
+  matches.sort((a, b) => b.rank - a.rank);
+  return {terms, matches, direct: matches.filter(entry => entry.rank > 0).length};
 }
 
 export function statementLink(item) {
@@ -110,6 +126,7 @@ export async function showPassage(row, entry, terms) {
   row.querySelectorAll(".statement-match").forEach(p => p.remove());
   const excerpt = row.querySelector(".statement-excerpt");
   if (excerpt) {
+    for (const math of excerpt.querySelectorAll(".formula-match")) math.classList.remove("formula-match");
     for (const mark of excerpt.querySelectorAll("mark")) mark.replaceWith(mark.textContent);
     excerpt.normalize();
   }
@@ -117,7 +134,15 @@ export async function showPassage(row, entry, terms) {
   const source = row.querySelector(":scope > span");
   const missing = [];
   for (const term of terms) {
-    if (term.test(entry.header) || !term.test(entry.body)) continue;
+    if (term.test(entry.title)) continue;
+    if (!term.test(entry.body)) {
+      const index = entry.symbols.findIndex(text => term.test(text));
+      if (index < 0) continue;
+      const formula = excerpt?.querySelectorAll("math")[index];
+      if (formula && term.test(literalKey(formula.textContent))) formula.classList.add("formula-match");
+      else missing.push(index);
+      continue;
+    }
     if (term.test(visible) && excerpt) {
       for (const node of [...excerpt.childNodes]) {
         if (node.nodeType !== Node.TEXT_NODE) continue;
@@ -137,7 +162,7 @@ export async function showPassage(row, entry, terms) {
     const spans = await mathFor(entry.item);
     if (latest.get(row) !== token) return;
     for (const term of missing) {
-      const [start, end] = matchRange(entry, term);
+      const [start, end] = typeof term === "number" ? spans[term] : matchRange(entry, term);
       source.before(passage(entry.item.text, start, end, spans));
     }
   } catch {

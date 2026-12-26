@@ -13,6 +13,23 @@ from dempa_site.site.pagefind import PAGEFIND_GLOB, adapt_japanese_queries, buil
 
 
 class PagefindIndexTest(unittest.TestCase):
+    def test_math_files_keep_utf16_offsets_and_remove_source_attributes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            site = self.prepared_site(Path(temporary))
+            bundle = site / "pagefind"
+            bundle.mkdir()
+            (site / "papers/2026-07-28-01/html/index.html").write_text(
+                '<math id="m1" alttext="hidden"><mfrac><mi>π</mi><mn>2</mn></mfrac></math>')
+            record = phrase_record("ja_sample", {
+                "url": "/papers/2026-07-28-01/html/", "content": "𝑋 \u200bπ2 \u200bを考える",
+                "anchors": [{"element": "h2", "location": 0, "id": "S", "text": "題"},
+                            {"element": "math", "location": 1, "id": "m1", "text": ""}],
+            }, bundle)
+            self.assertEqual({"S": [[3, 5, 0]]}, record["ranges"])
+            math = (bundle / "math/ja_sample.json").read_text()
+            self.assertIn("<mfrac>", math)
+            self.assertNotIn("hidden", math)
+
     def test_contiguous_words_preserve_sections_and_real_spaces(self):
         record = phrase_record("ja_a", {
             "url": "/papers/test/html/", "meta": {"title": "題", "image": "unused"},

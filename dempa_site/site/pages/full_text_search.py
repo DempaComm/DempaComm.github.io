@@ -23,7 +23,7 @@ def rendered_full_text_search_page(
         if has_urysohn_catalogue(paper):
             guides.append(f'<a data-material-index href="../papers/{paper.slug}/catalogue/">ウリゾーン論文目録</a>')
     catalog_rows = "\n".join(
-        f'<li data-search="{html.escape(paper_search_text(paper), quote=True)}" hidden>'
+        f'<li data-search="{html.escape(paper_search_text(paper, expand=False), quote=True)}" hidden>'
         f'<a href="../papers/{html.escape(paper.slug, quote=True)}/">{html.escape(paper.title)}</a></li>'
         for _, paper in reversed(selected)
     )

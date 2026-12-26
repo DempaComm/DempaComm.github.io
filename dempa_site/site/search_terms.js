@@ -1,7 +1,10 @@
 import {aliases} from "./search-aliases.js";
 
 // Keep kana voicing marks intact. Fold diacritics on Latin letters only.
-const fold = text => text.normalize("NFKC").toLocaleLowerCase("ja")
+// Compatibility normalization must not turn blackboard-bold sets into
+// ordinary Latin letters (e.g. a search for real numbers into "r").
+export const normalizeWidth = text => text.replace(/[^ℂℍℕℙℚℝℤ]+/gu, part => part.normalize("NFKC"));
+const fold = text => normalizeWidth(text).toLocaleLowerCase("ja")
   .normalize("NFD").replace(/([a-z])\p{M}+/gu, "$1").normalize("NFC").trim();
 const groups = new Map(aliases.flatMap(group => group.map(value => [fold(value), group])));
 const pattern = [...groups.keys()].sort((a, b) => b.length - a.length).map(term => {
@@ -25,7 +28,7 @@ export const searchKey = text => fold(text)
   .replace(/(?<![a-z])p\.\s*(\d+)(?![\d.]|頁)/gu, "$1頁")
   .replace(/(\d+)\s*(?:ページ|頁)/gu, "$1頁");
 
-export const literalKey = text => text.normalize("NFKC").toLocaleLowerCase("ja").replace(/\s+/gu, " ").trim();
+export const literalKey = text => normalizeWidth(text).toLocaleLowerCase("ja").replace(/\s+/gu, " ").trim();
 
 // Numbered headings need a decimal point even when Pagefind would drop it.
 export function statementNumber(query) {
@@ -47,7 +50,7 @@ export function queryTerms(query, exact = false) {
   return words.filter(Boolean).map(word => {
     const literal = word.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&");
     const left = /^\d/.test(word) ? "(?<!\\d|\\d\\.)" : "";
-    const right = /\d$/.test(word) ? "(?!\\d|\\.\\d)" : "";
+    const right = /\d$/.test(word) ? "(?!\\d|\\.\\d)" : /^\\[a-z]+$/.test(word) ? "(?![a-z])" : "";
     return new RegExp(left + literal + right, "u");
   });
 }

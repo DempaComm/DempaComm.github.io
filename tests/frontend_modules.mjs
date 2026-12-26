@@ -25,7 +25,15 @@ for (const query of ['定理4.2', '定理 ４．２', 'Theorem 4.2']) {
   assert(statementNumber(query).test('Theorem 4.2 (領域不変性定理)'));
   assert(!statementNumber(query).test('定理 42、定理 4.20、定理 4.2.1'));
 }
-const {statementEntry} = await load('statement-search.js');
+const {statementEntry, statementRank} = await load('statement-search.js');
+const formula = statementEntry({title: '定理 1', paper_title: '逆関数定理', text: 'A=\\emptyset', symbols: ['A=∅']});
+assert.equal(statementRank(formula, queryTerms('∅')), 1);
+assert.equal(statementRank(formula, queryTerms('\\emptyset')), 1);
+assert.equal(statementRank(formula, queryTerms('定理1')), 2);
+assert.equal(statementRank(formula, queryTerms('逆関数定理')), 0);
+assert.equal(statementRank(formula, queryTerms('ℝ')), -1);
+assert.notEqual(literalKey('ℝ'), literalKey('R'));
+assert(!queryTerms('\\in')[0].test('\\infty'));
 const entry = statementEntry({title: '例 7.2', paper_title: 'Urysohn', text: '仮定。後半で等長埋め込みを扱う。'});
 assert(matches('ウリゾーン 等長埋め込み', entry.search));
 assert.equal(searchKey('Ｕｒｙｓｏｈｎの補題'), searchKey('ウリゾーンの補題'));

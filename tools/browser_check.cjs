@@ -91,6 +91,7 @@ async function run() {
       await require('./browser_archive_navigation.cjs')(page, go, report, width);
       await require('./browser_statement_navigation.cjs')(page, go, report, width);
       await require('./browser_search_precision.cjs')(page, go, report, width);
+      await require('./browser_search_coverage.cjs')(page, go, report, width, true);
       await go('/');
       await page.waitForSelector('#today-paper a');
       await shot('home');

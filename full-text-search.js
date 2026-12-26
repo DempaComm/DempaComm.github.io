@@ -1,9 +1,9 @@
 import {pagefind} from "./search-engine.js";
 import {resultItem} from "./search-results.js";
 import {materialSearch} from "./material-search.js";
-import {literalKey, searchKey, bodyQueries, queryTerms, statementNumber} from "./search-terms.js";
+import {literalKey, normalizeWidth, searchKey, bodyQueries, queryTerms, statementNumber} from "./search-terms.js";
 import {phraseSearch} from "./phrase-search.js";
-import {searchStatements, statementLink} from "./statement-search.js";
+import {matchLabel, searchStatements, statementLink} from "./statement-search.js";
 
 (() => {
   const form = document.querySelector("#fulltext-search-form");
@@ -88,7 +88,7 @@ import {searchStatements, statementLink} from "./statement-search.js";
 
   async function bodySearch(query, phrase) {
     // A broad token search for 定理4.2 can otherwise match the unrelated number 42.
-    const broad = !phrase && !statementNumber(query);
+    const broad = !phrase && !statementNumber(query) && !/^[ℂℍℕℙℚℝℤ]$/.test(query);
     const [literal, related] = await Promise.allSettled([
       phraseSearch(query, phrase), broad ? relatedSearch(query) : [],
     ]);
@@ -107,16 +107,20 @@ import {searchStatements, statementLink} from "./statement-search.js";
     if (phrase) params.set("exact", "1");
     statementAll.href = "../statements/?" + params;
     try {
-      const {matches} = await searchStatements(query, phrase);
+      const {matches, direct, terms} = await searchStatements(query, phrase);
       if (token !== request || !matches.length) return;
-      for (const {item} of matches.slice(0, 3)) {
+      for (const entry of matches.slice(0, 3)) {
+        const {item} = entry;
         const row = document.createElement("li");
         const paper = document.createElement("small");
-        paper.textContent = item.paper_title;
+        paper.textContent = (entry.rank ? "" : matchLabel(entry, terms) + " · ") + item.paper_title;
         row.append(statementLink(item), paper);
         statementResults.append(row);
       }
       statementStatus.textContent = matches.length + "件が一致" + (matches.length > 3 ? "（先頭3件を表示）" : "");
+      if (direct < matches.length) {
+        statementStatus.textContent += "　見出し・主張 " + direct + "件／原稿名による一致 " + (matches.length - direct) + "件";
+      }
     } catch {
       if (token !== request) return;
       statementStatus.textContent = "定理・定義の索引を読み込めませんでした。再検索してください。";
@@ -127,7 +131,8 @@ import {searchStatements, statementLink} from "./statement-search.js";
   async function showMore(token, focusNew = false) {
     if (more) more.disabled = true;
     try {
-      const entries = await Promise.all(matches.slice(shown, shown + 20).map(result => result.data()));
+      const entries = await Promise.all(matches.slice(shown, shown + 20).map(async result =>
+        ({...await result.data(), fragmentId: result.id})));
       if (token !== request) return;
       const items = entries.map(resultItem);
       for (const item of items) results.append(item);
@@ -145,7 +150,7 @@ import {searchStatements, statementLink} from "./statement-search.js";
 
   async function search(query, saved = null) {
     const token = ++request;
-    const normalized = query.normalize("NFKC").trim();
+    const normalized = normalizeWidth(query).trim();
     currentQuery = normalized;
     matchMetadata(normalized, Boolean(saved?.metadataExpanded));
     const phrase = exact.checked;
@@ -168,11 +173,9 @@ import {searchStatements, statementLink} from "./statement-search.js";
     try {
       const record = materials.isRecordId(normalized) && await materialRequest;
       if (token !== request) return;
-      const [direct, body] = await Promise.all([materialRequest,
-        record ? {rows: [], message: ""} : bodySearch(normalized, phrase),
-        record ? null : showStatements(normalized, phrase, token)]);
+      const statementRequest = record ? null : showStatements(normalized, phrase, token);
+      const body = record ? {rows: [], message: ""} : await bodySearch(normalized, phrase);
       if (token !== request) return;
-      if (direct && !metadataPanel.querySelector("li:not([hidden])")) metadataPanel.hidden = true;
       matches = body.rows;
       notice = body.message;
       shortcut.hidden = !matches.length;
@@ -182,6 +185,12 @@ import {searchStatements, statementLink} from "./statement-search.js";
         await showMore(token);
       } while (token === request && shown < limit && shown < matches.length);
       if (token !== request) return;
+      // Render each panel immediately. Only restoration of a saved scroll
+      // position depends on the heights of the panels above the body hits.
+      if (!saved) ready = true;
+      const [direct] = await Promise.all([materialRequest, statementRequest]);
+      if (token !== request) return;
+      if (direct && !metadataPanel.querySelector("li:not([hidden])")) metadataPanel.hidden = true;
       if (direct && !matches.length) status.textContent = "項目番号に一致する資料を上に表示しました。";
       if (Number.isFinite(saved?.scrollY)) {
         requestAnimationFrame(() => {
@@ -249,7 +258,7 @@ import {searchStatements, statementLink} from "./statement-search.js";
     exact.checked = params.get("exact") === "1";
     const saved = window.history.state?.fulltextSearch;
     input.value = query;
-    runSearch(query, saved?.query === query.normalize("NFKC").trim() && saved.exact === exact.checked ? saved : null);
+    runSearch(query, saved?.query === normalizeWidth(query).trim() && saved.exact === exact.checked ? saved : null);
   };
   document.addEventListener("click", event => {
     const link = event.target.closest("a[href]");

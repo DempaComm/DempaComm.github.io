@@ -62,6 +62,12 @@ class IndexedStatement:
     title_html: str = ""
     formulas: tuple = ()
 
+    @property
+    def symbols(self) -> list[str]:
+        # Keep the same order as the lazy MathML spans. The original TeX
+        # remains searchable independently of the displayed symbols.
+        return [html.unescape(re.sub(r"<[^>]+>", "", markup)) for _, _, markup in self.formulas]
+
 
 def _kind_from_title(title: str, fallback: str = "") -> str:
     compact = title.lstrip()
@@ -199,7 +205,8 @@ def _render_statement(item: IndexedStatement, prefix: str, comparison: str) -> s
         href = prefix + href.removeprefix("../")
     excerpt = f'<p class="statement-excerpt">{item.excerpt_html}</p>' if item.excerpt_html else ""
     compare_link = f' · <a href="{comparison}">証明を読み比べる</a>' if comparison else ""
-    rich = " data-formulas" if item.formulas else ""
+    symbols = html.escape(json.dumps(item.symbols, ensure_ascii=False), quote=True)
+    rich = f' data-formulas data-symbols="{symbols}"' if item.formulas else ""
     return f"""        <li id="statement-{html.escape(item.paper_slug, quote=True)}-{html.escape(item.identifier, quote=True)}" data-kind="{item.kind}" data-year="{item.paper_slug[:4]}" data-paper="{html.escape(item.paper_slug, quote=True)}">
           <a href="{html.escape(href, quote=True)}" data-claim="{html.escape(item.text, quote=True)}"{rich}>{item.title_html or html.escape(item.title)}</a>
           {excerpt}
@@ -259,6 +266,7 @@ def _filter_panel(
         <button id="statement-reset" type="button">条件を消す</button>
       </form>
       <label class="phrase-choice"><input id="statement-exact" type="checkbox">完全一致</label>
+      <label class="phrase-choice"><input id="statement-claims" type="checkbox">見出し・主張だけを検索</label>
       <p id="statement-filter-status" class="statement-filter-status" role="status" aria-live="polite">{len(statements)}件を表示しています。</p>
     </section>"""
 
@@ -290,7 +298,9 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
         <label for="lookup-query">名前・主張に含まれる言葉・原稿名</label>
         <div><input id="lookup-query" type="search" name="q" placeholder="例：ウリゾーンの補題"><button>検索</button></div>
         <label class="phrase-choice"><input id="lookup-exact" type="checkbox" name="exact" value="1">完全一致</label>
+        <label class="phrase-choice"><input id="lookup-claims" type="checkbox" name="claims" value="1">見出し・主張だけを検索</label>
       </form>
+      <p class="search-examples">数式は記号（∅、≤、π など）と原稿のTeX表記のどちらでも検索できます。</p>
       <p id="lookup-status" role="status" aria-live="polite"></p>
       <nav id="lookup-facets" aria-label="一致した項目を種類で絞る" hidden></nav>
       <ol id="lookup-results" class="statement-list" hidden></ol>
@@ -386,6 +396,7 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
             "statements": [
                 {**{field.name: getattr(item, field.name) for field in fields(item) if field.name != "formulas"},
                  "has_formulas": bool(item.formulas),
+                 "symbols": item.symbols,
                  "comparison": comparisons.links.get((item.paper_slug, item.identifier), "")}
                 for item in statements
             ],

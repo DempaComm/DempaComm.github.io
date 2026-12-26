@@ -124,4 +124,6 @@ def generate_urysohn_catalogue(catalog, output: Path) -> None:
         eyebrow="URYSOHN · BIBLIOGRAPHY", canonical_path="/" + base,
         body=body, prefix="../../../", body_class="ur-page", current_navigation="",
     ), encoding="utf-8")
+    for record in index.records:
+        record["catalogue_number"] = True
     index.write(target)

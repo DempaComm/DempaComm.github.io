@@ -62,7 +62,8 @@
     )].map(section => {
       const bibliography = section.classList.contains("ltx_bibliography");
       const heading = section.querySelector(":scope > .ltx_title");
-      const title = bibliography ? "参考文献" : heading && headingLabel(heading);
+      const generic = !heading || /^(?:references|bibliography|参考文献)$/i.test(heading.textContent.trim());
+      const title = bibliography && generic ? "参考文献" : heading && headingLabel(heading);
       return {section, title, bibliography};
     }).filter(entry => entry.title);
     if (sections.length < 2 && !sections.some(entry => entry.bibliography)) return;
@@ -92,7 +93,16 @@
       if (!original.id) original.id = "dempa-original-toc";
       linkTo(original, "原稿の目次");
     }
+    const bibLabels = sections.filter(entry => entry.bibliography)
+      .map(entry => (entry.title.textContent ?? entry.title).trim());
+    let bibNumber = 0;
     for (const entry of sections) {
+      if (entry.bibliography) {
+        const label = bibLabels[bibNumber++];
+        if (bibLabels.filter(name => name === label).length > 1) {
+          entry.title = label + "（" + bibNumber + "）";
+        }
+      }
       const level = ["subsection", "subsubsection"].find(name =>
         entry.section.classList.contains("ltx_" + name));
       entry.link = linkTo(entry.section, entry.title, level);
@@ -182,7 +192,8 @@
   });
 
   // Keep MathML intact: highlight prose using the locally generated Pagefind asset.
-  if (new URLSearchParams(window.location.search).has("highlight")) {
+  const params = new URLSearchParams(window.location.search);
+  if (params.has("highlight")) {
     import("/pagefind/pagefind-highlight.js").then(() => {
       new window.PagefindHighlight({
         highlightParam: "highlight",
@@ -197,11 +208,19 @@
             let identifier = hash;
             try { identifier = decodeURIComponent(hash); } catch { /* Keep a literal malformed fragment. */ }
             const anchor = identifier ? document.getElementById(identifier) : null;
-            const marks = [...document.querySelectorAll("mark.pagefind-highlight")];
-            const match = marks.find(mark => !anchor || anchor.contains(mark) ||
-              (anchor.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING));
+            const follows = node => !anchor || anchor.contains(node) ||
+              (anchor.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+            let match;
+            if (params.get("formula") === "1" && params.get("highlight")) {
+              const query = params.get("highlight").replace(/\s+/gu, "");
+              match = [...document.querySelectorAll("article.ltx_document math")].find(node =>
+                follows(node) && node.textContent.replace(/\s+/gu, "").includes(query));
+              match?.classList.add("reader-formula-hit");
+            }
+            match ||= [...document.querySelectorAll("mark.pagefind-highlight")].find(follows);
             const matchedNote = match?.closest(".footnote-interactive");
-            const target = matchedNote || anchor || match;
+            if (matchedNote) footnotes.find(entry => entry.note === matchedNote)?.setOpen(true);
+            const target = matchedNote || match || anchor;
             matchedNote?.querySelector(".footnote-toggle")?.focus({preventScroll: true});
             target?.scrollIntoView({block: "start"});
             schedule();

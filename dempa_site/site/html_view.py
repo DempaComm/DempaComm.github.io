@@ -18,6 +18,8 @@ class _PublicHTML(HTMLParser):
         self.bibliography: list[str] = []
         self.div_endings: list[str] = []
         self.reader_nav = False
+        self.pdf_insert: int | None = None
+        self.has_pdf = False
         self.pdf_link = False
         self.line_offsets = [0]
         self.line_offsets.extend(match.end() for match in re.finditer("\n", source))
@@ -47,8 +49,13 @@ class _PublicHTML(HTMLParser):
             self.div_endings.append(self.comparisons.get(attributes.get("id") or "", ""))
         if tag == "nav":
             self.reader_nav = attributes.get("aria-label") == "HTML版の案内"
-        if tag == "a" and self.reader_nav and self.revision_link:
-            self.pdf_link = (attributes.get("href") or "").endswith(".pdf")
+        if tag == "a" and self.reader_nav:
+            href = attributes.get("href") or ""
+            if href.endswith(".pdf"):
+                self.has_pdf = True
+                self.pdf_link = bool(self.revision_link)
+            elif href.endswith(".tex") and self.pdf_insert is None:
+                self.pdf_insert = self.source_offset()
         raw = self.get_starttag_text()
         rewritten = raw
         if tag == "html":
@@ -110,6 +117,8 @@ class _PublicHTML(HTMLParser):
                 end = self.source.index(">", self.source_offset()) + 1
                 self.edits.append((end, end, guide))
         if tag == "nav":
+            if self.reader_nav and self.pdf_insert is None:
+                self.pdf_insert = self.source_offset()
             self.reader_nav = False
         if tag == "a" and self.pdf_link:
             end = self.source.index(">", self.source_offset()) + 1
@@ -152,11 +161,17 @@ class _PublicHTML(HTMLParser):
 def rendered_public_html(
     source: str, revision_link: str = "", comparisons: dict[str, str] | None = None,
     references: dict[str, str] | None = None,
+    pdf_href: str = "",
 ) -> str:
     """Add language, search boundaries and scroll wrappers only to the export."""
     parser = _PublicHTML(source, revision_link, comparisons or {}, references or {})
     parser.feed(source)
     parser.close()
+    if pdf_href and not parser.has_pdf and parser.pdf_insert is not None:
+        link = f'<a href="{escape(pdf_href, quote=True)}">PDFを読む</a>'
+        if revision_link:
+            link += " " + revision_link
+        parser.edits.append((parser.pdf_insert, parser.pdf_insert, link + "\n    "))
     # Pagefind's anchor labels omit MathML even when it indexes its text.
     # Carry text and original MathML as metadata. The search UI reconstructs only
     # an allowlist of MathML elements, never arbitrary HTML or nested links.

@@ -26,6 +26,11 @@ class ErrataPageTest(unittest.TestCase):
             self.assertCountEqual(ids, [issue["id"] for issue in issues])
             records = json.loads((reader / "search.json").read_text())
             self.assertCountEqual(ids, [row["id"] for row in records])
+            expected = [(number, identifier) for number, page in pages.items()
+                        for identifier in re.findall(r'href="\.\./\d+/#(MATS-\d+)"', page)]
+            indexed = [(number, row["id"]) for row in records for number in row.get("mentioned_pages", [])]
+            self.assertIn((222, "MATS-0285"), indexed)
+            self.assertCountEqual(indexed, expected)
             self.assertIn("/papers/2026-11-08-01/by-page/4/#MATS-0001", [row["href"] for row in records])
             for issue in issues:
                 page = pages[issue["printed_page"]]

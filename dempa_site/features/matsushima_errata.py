@@ -160,4 +160,10 @@ def generate_matsushima_errata(catalog, output: Path) -> None:
         index.add_page(f"/{base}{page}/", f"松島与三『多様体入門』誤植表・原本{page}頁", body)
     if {record["id"] for record in index.records} != seen:
         raise ValueError("誤植表と検索項目が一致しません")
+    # Reuse the same secondary pages as the printed-page directory. Do not
+    # treat numbers in the erratum text (other editions, citations) as pages.
+    indexed = {record["id"]: record for record in index.records}
+    for page, issues in sorted(mentions.items()):
+        for issue in issues:
+            indexed[issue["id"]].setdefault("mentioned_pages", []).append(page)
     index.write(target)
