@@ -49,6 +49,9 @@ class RelationGraphTest(unittest.TestCase):
             graph = _graph_data(catalog)
         edges = {(edge["source"], edge["target"]): edge for edge in graph["edges"]}
         self.assertEqual(["prerequisite"], edges[(papers[0].slug, papers[10].slug)]["explicit"])
+        labels = edges[(papers[0].slug, papers[10].slug)]["descriptions"]
+        self.assertEqual("前提となる原稿", labels[papers[0].slug])
+        self.assertEqual("応用", labels[papers[10].slug])
         self.assertEqual(["sample"], edges[(papers[9].slug, papers[10].slug)]["reading_paths"])
         self.assertEqual([], edges[(papers[0].slug, papers[10].slug)]["tags"])
         self.assertEqual(len(papers), len(graph["nodes"]))

@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from dempa_site.config import SITE_URL
 from dempa_site.features.exploration_common import rendered_exploration_page
+from dempa_site.features.materials import MaterialIndex
 
 DATA_ROOT = Path(__file__).resolve().parents[2] / "content" / "kodama-nagami"
 MANUAL_LIST_SLUG = "2016-12-09-01"
@@ -244,6 +245,7 @@ def notes_page(data) -> str:
 def generate_kodama_nagami(catalog, output: Path) -> None:
     data = read_data()
     target = output / "kodama-nagami"
+    index = MaterialIndex()
     target.mkdir(parents=True, exist_ok=True)
     manual_list_path = f"papers/{MANUAL_LIST_SLUG}/"
     manual_list_url = f"{SITE_URL}/{manual_list_path}"
@@ -261,6 +263,8 @@ def generate_kodama_nagami(catalog, output: Path) -> None:
             search_label = "文献を検索する" if slug == "references" else "本文との対応を検索する"
             shortcut = f'<p class="kn-search-shortcut" data-kn-search-shortcut hidden><a href="#kn-search">{search_label} ↓</a></p>'
         body = shortcut + nav + renderers[slug](data)
+        if slug:
+            index.add_page(f"/kodama-nagami/{slug}/", f"児玉・永見『位相空間論』・{label}", body)
         path = target / slug
         path.mkdir(exist_ok=True)
         (path / "index.html").write_text(rendered_exploration_page(
@@ -271,6 +275,7 @@ def generate_kodama_nagami(catalog, output: Path) -> None:
             body=body, prefix="../../" if nested else "../", body_class="kn-page", current_navigation="",
             extra_head=f'  <link rel="stylesheet" href="{asset_prefix}bibliography.css">\n  <script src="{asset_prefix}bibliography.js" defer></script>\n',
         ), encoding="utf-8")
+    index.write(target)
     for name in ("bibliography.json", "kodama-nagami.bib"):
         shutil.copy2(DATA_ROOT / name, target / name)
     for name, ext in (("bibliography.css", ".css"), ("bibliography.js", ".js")):

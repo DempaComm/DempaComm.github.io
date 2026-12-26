@@ -24,6 +24,9 @@ class ErrataPageTest(unittest.TestCase):
             pages = {int(file.parent.name): file.read_text() for file in reader.glob("[0-9]*/index.html")}
             ids = [key for page in pages.values() for key in re.findall(r'<article class="erratum" id="([^"]+)"', page)]
             self.assertCountEqual(ids, [issue["id"] for issue in issues])
+            records = json.loads((reader / "search.json").read_text())
+            self.assertCountEqual(ids, [row["id"] for row in records])
+            self.assertIn("/papers/2026-11-08-01/by-page/4/#MATS-0001", [row["href"] for row in records])
             for issue in issues:
                 page = pages[issue["printed_page"]]
                 self.assertIn(f'id="{issue["id"]}"', page)

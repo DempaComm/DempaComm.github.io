@@ -7,12 +7,14 @@ from pathlib import Path
 
 from dempa_site.catalog.metadata import SiteCatalog
 from dempa_site.features.exploration_common import rendered_exploration_page
+from dempa_site.features.relations import related_by_paper, rendered_related
 from dempa_site.files import write_json
 from dempa_site.manifests.model import Paper
+from dempa_site.site.revisions import japan_date
 
 
 _KIND_LABELS = {
-    "published": "電波通信で初出",
+    "published": "初出",
     "migration": "数識電収へ収録",
     "revision": "保護原稿を改訂",
     "html": "HTML版を生成",
@@ -28,7 +30,7 @@ def _events(paper: Paper) -> list[dict[str, str]]:
         {
             "recorded_at": paper.published_at_text,
             "kind": "published",
-            "summary": "電波通信での初出",
+            "summary": "電波通信で初出" if paper.original_url else "数識電収で初出",
         }
     ]
     events.extend(
@@ -82,13 +84,13 @@ def _events(paper: Paper) -> list[dict[str, str]]:
         (event["recorded_at"], event["kind"], event["summary"], event.get("href", "")): event
         for event in events
     }
-    return sorted(unique.values(), key=lambda event: event["recorded_at"])
+    return sorted(unique.values(), key=lambda event: japan_date(event["recorded_at"]))
 
 
-def _rendered_timeline(paper: Paper) -> str:
+def _rendered_timeline(paper: Paper, relations: str = "") -> str:
     items = []
     for event in _events(paper):
-        date = event["recorded_at"][:10]
+        date = japan_date(event["recorded_at"]).date().isoformat()
         label = _KIND_LABELS.get(event["kind"], event["kind"])
         summary = html.escape(event["summary"])
         if event.get("href"):
@@ -108,15 +110,6 @@ def _rendered_timeline(paper: Paper) -> str:
             <div><strong>数識電収へ収録</strong><p>移行台帳 {html.escape(paper.migration_record_id)}</p></div>
           </li>"""
         )
-    relations = ""
-    if paper.relations:
-        links = "".join(
-            f'<li><a href="#paper-{html.escape(relation.target_slug, quote=True)}">'
-            f'{html.escape(relation.label or relation.target_slug)}</a> '
-            f'<span>({html.escape(relation.kind)})</span></li>'
-            for relation in paper.relations
-        )
-        relations = f"<h3>明示された関係</h3><ul class=\"lineage-relations\">{links}</ul>"
     return f"""      <details class="lineage-paper" id="paper-{html.escape(paper.slug, quote=True)}">
         <summary><span>{html.escape(paper.title)}</span><span>{len(items)}項目</span></summary>
         <div class="lineage-paper-body">
@@ -133,22 +126,28 @@ def generate_lineage(catalog: SiteCatalog, output: Path) -> None:
     target = output / "lineage"
     target.mkdir(parents=True)
     papers = [paper for _, paper in catalog.selected]
-    timelines = "\n".join(_rendered_timeline(paper) for paper in papers)
+    related = related_by_paper(catalog)
+    timelines = "\n".join(
+        _rendered_timeline(paper, rendered_related(related[paper.slug], "#paper-"))
+        for paper in papers
+    )
     body = f"""    <section aria-labelledby="lineage-title">
       <div class="section-heading">
         <h2 id="lineage-title">原稿ごとの記録</h2>
         <p>初出、移行、改訂、HTML化、目視確認、訂正・追記を同じ時間軸に置きます。</p>
       </div>
-      <p class="lineage-note">移行日は旧資料に記録がないため「日付未記録」と表示します。今後の出来事は <code>paper.json</code> の <code>history</code> に追加できます。</p>
+      <p class="lineage-note">日付は日本時間です。移行日が旧資料から分からない場合は「日付未記録」と表示します。</p>
       <div class="lineage-list">
 {timelines}
       </div>
-    </section>"""
+    </section>
+    <script src="lineage.js" defer></script>"""
+    (target / "lineage.js").write_bytes(Path(__file__).with_suffix(".js").read_bytes())
     (target / "index.html").write_text(
         rendered_exploration_page(
             title="原稿の系譜",
             eyebrow="MANUSCRIPT LINEAGE",
-            description="電波通信での初出から、移行、改訂、HTML化、訂正・追記までを原稿ごとに追います。",
+            description="電波通信や数識電収での初出から、移行、改訂、HTML化、訂正・追記までを原稿ごとに追います。",
             canonical_path="/lineage/",
             body=body,
             body_class="lineage-page",

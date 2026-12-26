@@ -11,6 +11,8 @@ from dempa_site.catalog.metadata import grouped_tags
 from dempa_site.config import MATH_SECTION_DETAILS, MATH_SECTIONS, MATH_TOPICS, SITE_URL
 from dempa_site.manifests.model import Paper
 from dempa_site.features.statements import KIND_LABELS
+from dempa_site.site.cards import has_matsushima_errata, has_urysohn_catalogue
+from dempa_site.site.revisions import public_revisions
 
 
 def rendered_sitemap(
@@ -48,12 +50,20 @@ def rendered_sitemap(
     for tag in grouped_tags(selected):
         urls.append((f"{SITE_URL}/tags/{quote(tag, safe='')}/", None))
     for _, manifest in selected:
+        revisions = public_revisions(manifest)
+        lastmod = manifest.published_at_text[:10]
+        if revisions:
+            lastmod = max(lastmod, revisions[0].date.date().isoformat())
         urls.append(
             (
                 f"{SITE_URL}/papers/{quote(str(manifest['slug']), safe='')}/",
-                str(manifest["published_at"])[:10],
+                lastmod,
             )
         )
+        if has_urysohn_catalogue(manifest):
+            urls.append((f"{SITE_URL}/papers/{manifest.slug}/catalogue/", lastmod))
+        if has_matsushima_errata(manifest):
+            urls.append((f"{SITE_URL}/papers/{manifest.slug}/by-page/", lastmod))
         for version in manifest.html_versions:
             urls.append(
                 (

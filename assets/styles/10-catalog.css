@@ -603,3 +603,30 @@ footer .title-attribute {
 .not-found-guide > p:not(.section-number) {
   color: var(--muted);
 }
+#recent-revisions {
+  margin-block: 3rem;
+}
+
+.revision-list {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.revision-list li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: .25rem 1rem;
+  padding-block: .75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.revision-list time { font-variant-numeric: tabular-nums; color: var(--muted); }
+.revision-list span { color: var(--accent); }
+.revision-list a { overflow-wrap: anywhere; }
+#recent-revisions summary { cursor: pointer; color: var(--navy); }
+
+@media (max-width: 560px) {
+  .revision-list li { grid-template-columns: auto 1fr; }
+  .revision-list a { grid-column: 1 / -1; }
+}

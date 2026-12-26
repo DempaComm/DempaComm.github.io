@@ -1,11 +1,11 @@
 import {headingNodes} from "./search-results.js";
+import {searchKey as normalize} from "./search-terms.js";
 
 const form = document.querySelector("#statement-lookup");
 const input = document.querySelector("#lookup-query");
 const list = document.querySelector("#lookup-results");
 const status = document.querySelector("#lookup-status");
 const more = document.querySelector("#lookup-more");
-const normalize = text => text.normalize("NFKC").toLocaleLowerCase("ja").trim();
 let loading;
 let generation = 0;
 let matches = [];
@@ -44,6 +44,12 @@ function showMore(focus = false) {
     paper.href = "../papers/" + encodeURIComponent(item.paper_slug) + "/";
     paper.textContent = item.paper_title;
     source.append(paper);
+    if (item.comparison) {
+      const compare = document.createElement("a");
+      compare.href = item.comparison;
+      compare.textContent = "証明を読み比べる";
+      source.append(" · ", compare);
+    }
     row.append(source);
     fragment.append(row);
   }

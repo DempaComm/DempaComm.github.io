@@ -1,5 +1,7 @@
 import {pagefind} from "./search-engine.js";
 import {resultItem} from "./search-results.js";
+import {materialSearch} from "./material-search.js";
+import {searchKey, bodyQueries} from "./search-terms.js";
 
 (() => {
   const form = document.querySelector("#fulltext-search-form");
@@ -15,7 +17,7 @@ import {resultItem} from "./search-results.js";
   const metadataStatus = document.querySelector("#metadata-status");
   const metadataMore = document.querySelector("#metadata-more");
   const catalog = [...document.querySelectorAll("#metadata-results li")].map(row => ({
-    row, text: row.dataset.search.normalize("NFKC").toLocaleLowerCase("ja"),
+    row, text: searchKey(row.dataset.search),
   }));
   let metadataExpanded = false;
 
@@ -23,7 +25,7 @@ import {resultItem} from "./search-results.js";
     if (!metadataPanel) return;
     metadataExpanded = expanded;
     metadataPanel.hidden = !query;
-    const words = query.toLocaleLowerCase("ja").split(/\s+/).filter(Boolean);
+    const words = searchKey(query).split(/\s+/).filter(Boolean);
     let count = 0;
     for (const {row, text} of catalog) {
       const match = words.length > 0 && words.every(word => text.includes(word));
@@ -53,11 +55,26 @@ import {resultItem} from "./search-results.js";
       fulltextSearch: {
         query: currentQuery, shown, metadataExpanded, scrollX: window.scrollX, scrollY: window.scrollY,
         link: [...results.querySelectorAll("a")].indexOf(active),
-        metadataHref: active?.closest("#metadata-results") ? active.getAttribute("href") : "",
+        materialCount: materials.count(),
+        resultHref: active?.closest("#metadata-results, #material-results") ? active.getAttribute("href") : "",
       },
     }, "");
   };
 
+
+  const materials = materialSearch(saveView);
+
+  async function bodySearch(query) {
+    const engine = await pagefind();
+    const responses = await Promise.all(bodyQueries(query).map(term => engine.search(term)));
+    const unique = new Map();
+    for (const response of responses) {
+      for (const result of response.results) {
+        if (!unique.has(result.id)) unique.set(result.id, result);
+      }
+    }
+    return [...unique.values()];
+  }
 
   async function showMore(token, focusNew = false) {
     if (more) more.disabled = true;
@@ -82,6 +99,7 @@ import {resultItem} from "./search-results.js";
     const normalized = query.normalize("NFKC").trim();
     currentQuery = normalized;
     matchMetadata(normalized, Boolean(saved?.metadataExpanded));
+    const materialRequest = materials.search(normalized, saved);
     ready = false;
     results.replaceChildren();
     matches = [];
@@ -95,22 +113,25 @@ import {resultItem} from "./search-results.js";
     }
     status.textContent = "検索中です…";
     try {
-      const engine = await pagefind();
-      const response = await engine.search(normalized);
+      const [direct, body] = await Promise.all([materialRequest,
+        materials.isRecordId(normalized) ? materialRequest.then(found => found ? [] : bodySearch(normalized))
+          : bodySearch(normalized)]);
       if (token !== request) return;
-      matches = response.results;
+      if (direct && !metadataPanel.querySelector("li:not([hidden])")) metadataPanel.hidden = true;
+      matches = body;
       const limit = Number.isInteger(saved?.shown) ? Math.max(20, Math.min(saved.shown, matches.length)) : 20;
       // Restore in normal-sized batches, including when every result was open.
       do {
         await showMore(token);
       } while (token === request && shown < limit && shown < matches.length);
       if (token !== request) return;
+      if (direct && !matches.length) status.textContent = "項目番号に一致する資料を上に表示しました。";
       if (Number.isFinite(saved?.scrollY)) {
         requestAnimationFrame(() => {
           if (token !== request) return;
           const link = Number.isInteger(saved.link) ? [...results.querySelectorAll("a")][saved.link] : null;
-          const metaLink = saved.metadataHref && [...(metadataPanel?.querySelectorAll("a") || [])]
-            .find(item => item.getAttribute("href") === saved.metadataHref);
+          const metaLink = saved.resultHref && [...document.querySelectorAll("#metadata-results a, #material-results a")]
+            .find(item => item.getAttribute("href") === saved.resultHref);
           (metaLink || link)?.focus({preventScroll: true});
           window.scrollTo(saved.scrollX || 0, saved.scrollY);
           ready = true;
@@ -119,6 +140,7 @@ import {resultItem} from "./search-results.js";
     } catch (error) {
       if (token !== request) return;
       console.error(error);
+      ready = true;
       status.textContent = "全文検索索引を読み込めませんでした。しばらくしてから再度お試しください。";
     }
   }

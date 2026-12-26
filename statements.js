@@ -1,3 +1,5 @@
+import {searchKey as normalized} from "./search-terms.js";
+
 (() => {
   const directory = document.querySelector("[data-statement-directory]");
   if (directory) {
@@ -27,7 +29,7 @@
   const items = [...document.querySelectorAll(".statement-list li[data-kind]")];
   if (!form || !query || !paper || !reset || !status) return;
 
-  const normalized = (value) => value.normalize("NFKC").toLocaleLowerCase("ja").trim();
+  const searchText = new Map(items.map(item => [item, normalized(item.textContent)]));
 
   const update = () => {
     const words = normalized(query.value).split(/\s+/).filter(Boolean);
@@ -37,7 +39,7 @@
     let visible = 0;
     for (const item of items) {
       const matches =
-        words.every(word => normalized(item.textContent).includes(word)) &&
+        words.every(word => searchText.get(item).includes(word)) &&
         (!wantedKind || item.dataset.kind === wantedKind) &&
         (!wantedYear || item.dataset.year === wantedYear) &&
         (!wantedPaper || item.dataset.paper === wantedPaper);

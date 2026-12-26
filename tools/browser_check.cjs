@@ -88,6 +88,7 @@ async function run() {
         report.screenshots.push(file);
       };
       await require('./browser_reader_improvements.cjs')(page, go, report, width);
+      await require('./browser_archive_navigation.cjs')(page, go, report, width);
       await go('/');
       await page.waitForSelector('#today-paper a');
       await shot('home');

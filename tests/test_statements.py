@@ -92,6 +92,16 @@ class StatementIndexTest(unittest.TestCase):
         self.assertNotIn('id="m1"', excerpt)
         self.assertNotIn("次の文", excerpt)
 
+    def test_statement_sort_uses_document_positions_even_with_opaque_anchors(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            catalog = self.prepared_catalog(Path(temporary))
+            path, paper = catalog.selected[0]
+            document = path.parent / paper.html_version.path
+            document.write_text(document.read_text().replace("Lem5", "S2.Lem8").replace("Lem7", "S2.Lem31"))
+            self.assertEqual(["S2.Lem8", "S2.Lem31"], [
+                row.identifier for row in indexed_statements(catalog) if row.kind == "lemma"
+            ])
+
     def test_extracts_six_kinds_and_applies_manual_override(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             catalog = self.prepared_catalog(Path(temporary))

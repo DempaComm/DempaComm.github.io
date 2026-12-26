@@ -11,6 +11,7 @@ from pathlib import Path
 from dempa_site.catalog.metadata import SiteCatalog
 from dempa_site.features.statement_text import StatementParser, statement_body
 from dempa_site.features.exploration_common import rendered_exploration_page
+from dempa_site.features.proof_comparisons import proof_comparisons
 from dempa_site.files import write_json
 from dempa_site.manifests.model import Paper
 
@@ -135,17 +136,12 @@ def indexed_statements(catalog: SiteCatalog) -> tuple[IndexedStatement, ...]:
             )
         result.extend(by_id.values())
     order = {kind: index for index, kind in enumerate(KIND_ORDER)}
-    return tuple(
-        sorted(
-            result,
-            key=lambda item: (
-                order[item.kind], item.paper_slug, item.identifier
-            ),
-        )
-    )
+    # Stable sort preserves source order within each paper and kind. HTML
+    # identifiers are opaque anchors, including numbers such as 2.8 and 2.31.
+    return tuple(sorted(result, key=lambda item: (order[item.kind], item.paper_slug)))
 
 
-def _render_statement(item: IndexedStatement, prefix: str) -> str:
+def _render_statement(item: IndexedStatement, prefix: str, comparison: str) -> str:
     source_labels = {
         "manual": "手動登録",
         "automatic": "HTMLから抽出",
@@ -156,15 +152,16 @@ def _render_statement(item: IndexedStatement, prefix: str) -> str:
     if href.startswith("../"):
         href = prefix + href.removeprefix("../")
     excerpt = f'<p class="statement-excerpt">{item.excerpt_html}</p>' if item.excerpt_html else ""
+    compare_link = f' · <a href="{comparison}">証明を読み比べる</a>' if comparison else ""
     return f"""        <li id="statement-{html.escape(item.paper_slug, quote=True)}-{html.escape(item.identifier, quote=True)}" data-kind="{item.kind}" data-year="{item.paper_slug[:4]}" data-paper="{html.escape(item.paper_slug, quote=True)}">
           <a href="{html.escape(href, quote=True)}">{html.escape(item.title)}</a>
           {excerpt}
-          <span><a href="{prefix}papers/{html.escape(item.paper_slug, quote=True)}/">{html.escape(item.paper_title)}</a> · {source}</span>
+          <span><a href="{prefix}papers/{html.escape(item.paper_slug, quote=True)}/">{html.escape(item.paper_title)}</a> · {source}{compare_link}</span>
         </li>"""
 
 
 def _statement_sections(
-    statements: tuple[IndexedStatement, ...], prefix: str
+    statements: tuple[IndexedStatement, ...], prefix: str, links: dict[tuple[str, str], str]
 ) -> str:
     sections = []
     for kind, label in KIND_LABELS.items():
@@ -172,7 +169,8 @@ def _statement_sections(
         if not matching:
             continue
         items = "\n".join(
-            _render_statement(item, prefix) for item in matching
+            _render_statement(item, prefix, links.get((item.paper_slug, item.identifier), ""))
+            for item in matching
         )
         sections.append(
             f"""    <section class="statement-section" id="{kind}" aria-labelledby="{kind}-title">
@@ -223,6 +221,8 @@ def _directory_card(href: str, number: str, title: str, count: int) -> str:
 
 def generate_statements(catalog: SiteCatalog, output: Path) -> None:
     statements = indexed_statements(catalog)
+    comparisons = proof_comparisons(catalog, statements)
+    jump = '<p><a href="#compare-title">同じ定理の証明を読み比べる</a></p>' if comparisons.directory else ""
     counts = {kind: sum(item.kind == kind for item in statements) for kind in KIND_ORDER}
     years = sorted({item.paper_slug[:4] for item in statements}, reverse=True)
     kind_cards = "\n".join(
@@ -246,6 +246,7 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
       <ol id="lookup-results" class="statement-list" hidden></ol>
       <button type="button" id="lookup-more" class="more-results" hidden>さらに20件表示</button>
       <noscript>種類別・公開年別の索引から各項目を読めます。</noscript>
+      {jump}
     </section>
     <section data-statement-directory aria-labelledby="statement-kind-title">
       <div class="section-heading"><h2 id="statement-kind-title">種類から選ぶ</h2><p>定理・定義・命題・補題・系・反例ごとの索引です。</p></div>
@@ -255,8 +256,9 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
       <div class="section-heading"><h2 id="statement-year-title">公開年から選ぶ</h2><p>原稿の初出年ごとの索引です。</p></div>
       <div class="explore-grid statement-year-directory">{year_cards}</div>
     </section>
+    {comparisons.directory}
     <section><p>LaTeXMLの主HTML版から自動抽出し、必要な項目は原稿メタデータで補正しています。</p></section>
-    <script src="../statements.js" defer></script>
+    <script src="../statements.js" type="module"></script>
     <script src="../statement-lookup.js" type="module"></script>"""
     target = output / "statements"
     target.mkdir(parents=True)
@@ -282,8 +284,8 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
             f'    <p class="breadcrumb"><a href="../../">定理等索引</a> / {label}</p>\n'
             + _filter_panel(subset, fixed_kind=True, fixed_year=False)
             + "\n"
-            + _statement_sections(subset, "../../../")
-            + '\n    <script src="../../../statements.js" defer></script>'
+            + _statement_sections(subset, "../../../", comparisons.links)
+            + '\n    <script src="../../../statements.js" type="module"></script>'
         )
         kind_dir = kinds_dir / kind
         kind_dir.mkdir()
@@ -302,8 +304,8 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
             f'    <p class="breadcrumb"><a href="../../">定理等索引</a> / {year}年</p>\n'
             + _filter_panel(subset, fixed_kind=False, fixed_year=True)
             + "\n"
-            + _statement_sections(subset, "../../../")
-            + '\n    <script src="../../../statements.js" defer></script>'
+            + _statement_sections(subset, "../../../", comparisons.links)
+            + '\n    <script src="../../../statements.js" type="module"></script>'
         )
         year_dir = years_dir / year
         year_dir.mkdir()
@@ -321,6 +323,9 @@ def generate_statements(catalog: SiteCatalog, output: Path) -> None:
         {
             "schema_version": 1,
             "counts": counts,
-            "statements": [asdict(item) for item in statements],
+            "statements": [
+                {**asdict(item), "comparison": comparisons.links.get((item.paper_slug, item.identifier), "")}
+                for item in statements
+            ],
         },
     )

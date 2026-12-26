@@ -1,6 +1,9 @@
 """Deterministic public assets; source file layout does not change public URLs."""
+import json
 from pathlib import Path
 import shutil
+
+from dempa_site.catalog.search_terms import SEARCH_ALIASES
 
 STATIC_ASSETS = (
     "favicon.ico",
@@ -21,6 +24,8 @@ PACKAGE_SCRIPTS = {
     "search-engine.js": "search_engine.js",
     "search-results.js": "search_results.js",
     "statement-lookup.js": "statement_lookup.js",
+    "material-search.js": "material_search.js",
+    "search-terms.js": "search_terms.js",
 }
 
 
@@ -29,8 +34,16 @@ def stylesheet_bytes(root: Path) -> bytes:
     return b"".join((root / "assets" / "styles" / name).read_bytes() for name in STYLE_PARTS)
 
 
+def write_search_aliases(output: Path) -> None:
+    (output / "search-aliases.js").write_text(
+        "export const aliases = " + json.dumps(SEARCH_ALIASES, ensure_ascii=False) + ";\n",
+        encoding="utf-8",
+    )
+
+
 def copy_site_assets(root: Path, output: Path) -> None:
     (output / "styles.css").write_bytes(stylesheet_bytes(root))
+    write_search_aliases(output)
     for name in (*ROOT_SCRIPTS, *STATIC_ASSETS):
         shutil.copy2(root / name, output / name)
     for name, source in PACKAGE_SCRIPTS.items():

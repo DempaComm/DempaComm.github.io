@@ -42,6 +42,7 @@ class KodamaNagamiTest(unittest.TestCase):
                 "kodama-nagami/correspondence/index.html", "kodama-nagami/afterword/index.html",
                 "kodama-nagami/notes/index.html", "kodama-nagami/bibliography.css",
                 "kodama-nagami/bibliography.js", "kodama-nagami/bibliography.json",
+                "kodama-nagami/search.json",
                 "kodama-nagami/kodama-nagami.bib",
             })
             for path in root.rglob("*"):
@@ -52,6 +53,11 @@ class KodamaNagamiTest(unittest.TestCase):
                     self.assertNotIn('href="evidence/', text)
                     self.assertNotRegex(text, r"スキャン|写真|画像|OCR|レンダリング|見開き")
             data = json.loads((root / "kodama-nagami/bibliography.json").read_text())
+            index = json.loads((root / "kodama-nagami/search.json").read_text())
+            self.assertEqual(278 + 351 + 19 + 10, len(index))
+            self.assertEqual(len(index), len({record["href"] for record in index}))
+            self.assertIn("/kodama-nagami/references/#ref-Morita1970Completions",
+                          {record["href"] for record in index})
             self.assertEqual(len(data["matches"]), 351)
             for match in data["matches"]:
                 self.assertNotIn("statement", match["book"])

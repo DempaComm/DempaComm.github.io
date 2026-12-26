@@ -12,6 +12,7 @@ from dempa_site.catalog.search_terms import expanded_search_terms
 from dempa_site.features.exploration_common import rendered_exploration_page
 from dempa_site.features.paper_capabilities import paper_capabilities
 from dempa_site.features.reading_paths import load_reading_paths
+from dempa_site.features.relations import related_by_paper
 from dempa_site.features.statements import KIND_LABELS
 from dempa_site.files import write_json
 
@@ -71,6 +72,7 @@ def _graph_data(catalog: SiteCatalog) -> dict:
     reading_paths = load_reading_paths(catalog)
     tag_counts = Counter(tag for paper in papers for tag in paper.tags)
     suggestions = _tag_connections(papers, tag_counts)
+    relations = related_by_paper(catalog)
     explicit: dict[tuple[str, str], set[str]] = {}
     for paper in papers:
         for relation in paper.relations:
@@ -103,6 +105,10 @@ def _graph_data(catalog: SiteCatalog) -> dict:
                 "weight": 1 + affinity * 2 + len(explicit_kinds) * 3 + len(paths) * 2,
                 "tags": suggested_tags,
                 "explicit": explicit_kinds,
+                **({"descriptions": {
+                    slug: " ".join(item.description for item in relations[slug] if item.slug in key)
+                    for slug in key
+                }} if explicit_kinds else {}),
                 "reading_paths": paths,
             }
         )

@@ -18,7 +18,7 @@ class RevisionNote:
     anchor: str = ""
 
 
-def _date(value: str) -> datetime:
+def japan_date(value: str) -> datetime:
     instant = parse_iso_datetime(value)
     if instant.tzinfo is None:
         return instant.replace(tzinfo=JAPAN_TIME)
@@ -27,11 +27,11 @@ def _date(value: str) -> datetime:
 
 def public_revisions(paper: Paper) -> list[RevisionNote]:
     notes = [
-        RevisionNote(_date(item.recorded_at), LABELS[item.kind], item.summary, item.anchor)
+        RevisionNote(japan_date(item.recorded_at), LABELS[item.kind], item.summary, item.anchor)
         for item in paper.corrections
     ]
     notes.extend(
-        RevisionNote(_date(event.recorded_at), LABELS[event.kind], event.summary)
+        RevisionNote(japan_date(event.recorded_at), LABELS[event.kind], event.summary)
         for event in paper.history if event.kind in LABELS
     )
     public_files = {entry.path: entry.label or entry.path for entry in paper.files
@@ -42,7 +42,7 @@ def public_revisions(paper: Paper) -> list[RevisionNote]:
             # Internal approval reasons can describe private material. Use the
             # names already displayed on the public download page.
             summary = "更新したファイル：" + "、".join(dict.fromkeys(files))
-            notes.append(RevisionNote(_date(change.approved_at), "改訂", summary))
+            notes.append(RevisionNote(japan_date(change.approved_at), "改訂", summary))
     return sorted(notes, key=lambda note: note.date, reverse=True)
 
 

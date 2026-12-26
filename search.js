@@ -1,3 +1,5 @@
+import {searchKey as normalize} from "./search-terms.js";
+
 (() => {
   const queryInput = document.querySelector("#paper-query");
   const tagSelect = document.querySelector("#paper-tag");
@@ -41,7 +43,6 @@
     yearSelect.append(option);
   }
 
-  const normalize = (value) => value.normalize("NFKC").toLocaleLowerCase("ja").trim();
 
   const searchableCards = cards.map(card => ({
     card, text: normalize(card.dataset.search), tags: tagsFor(card)

@@ -5,7 +5,16 @@ const base = pathToFileURL(process.argv[2] + '/');
 const load = path => import(new URL(path, base));
 // Importing every leaf also checks named exports and relative public module paths.
 for (const path of ['graph/graph-dom.js', 'graph/graph-inspector.js', 'graph/graph-view.js',
-  'search-engine.js', 'search-results.js']) await load(path);
+  'search-engine.js', 'search-results.js', 'material-search.js']) await load(path);
+const {searchKey, bodyQueries} = await load('search-terms.js');
+assert.equal(searchKey('Ｕｒｙｓｏｈｎの補題'), searchKey('ウリゾーンの補題'));
+assert.equal(searchKey('ティーチェの拡張定理'), searchKey('Tietzeの拡張定理'));
+assert.equal(searchKey('ティーツェ'), searchKey('Tietze'));
+assert.equal(searchKey('Arzelà'), searchKey('アルツェラ'));
+assert.equal(searchKey('milestone'), 'milestone');
+assert.notEqual(searchKey('ホレル'), searchKey('ボレル'));
+assert(bodyQueries('Urysohnの補題').includes('ウリゾーンの補題'));
+assert.deepEqual(bodyQueries('下半連続'), ['下半連続']);
 const {defaults, readOptions, optionsUrl} = await load('graph/graph-state.js');
 const data = {tags: [{name: '位相'}], years: [2026]};
 const nodes = new Map([['paper', {}]]), groups = new Map([['topology', {}]]);

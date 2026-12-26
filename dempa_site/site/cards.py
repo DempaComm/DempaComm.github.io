@@ -25,6 +25,15 @@ def has_matsushima_errata(paper: Paper) -> bool:
     )
 
 
+URYSOHN_ARCHIVE = "urysohn-bibliography-TeX.zip"
+
+
+def has_urysohn_catalogue(paper: Paper) -> bool:
+    return paper.slug == "2026-11-13-01" and any(
+        entry.public and entry.path == URYSOHN_ARCHIVE for entry in paper.files
+    )
+
+
 def reading_actions(manifest: Paper, prefix: str, *, compact: bool = False) -> list[str]:
     links = []
     if has_pdf(manifest):
@@ -35,6 +44,8 @@ def reading_actions(manifest: Paper, prefix: str, *, compact: bool = False) -> l
         links.append(revision)
     if has_matsushima_errata(manifest):
         links.append(f'<a href="{prefix}by-page/">原本の頁から誤植表を引く</a>')
+    if has_urysohn_catalogue(manifest):
+        links.append(f'<a href="{prefix}catalogue/">目録を項目番号から引く</a>')
     return links
 
 
@@ -92,7 +103,7 @@ def tag_href(tag: str, prefix: str = "") -> str:
 
 
 def paper_search_text(manifest: Paper) -> str:
-    terms = " ".join([manifest.title, manifest.summary, manifest.published_at_text[:10],
+    terms = " ".join([manifest.title, manifest.summary, manifest.published_at_text[:10], manifest.slug,
                       *manifest.tags, *manifest.keywords])
     return expanded_search_terms(terms).casefold()
 

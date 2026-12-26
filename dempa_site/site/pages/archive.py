@@ -87,7 +87,7 @@ def rendered_archive_page(selected: Sequence[tuple[Path, Paper]]) -> str:
     </section>
   </main>
 {site_footer()}
-  <script src="../search.js" defer></script>
+  <script src="../search.js" type="module"></script>
 </body>
 </html>
 '''
@@ -121,7 +121,7 @@ def rendered_archive_year_page(year: int, papers: Sequence[Paper]) -> str:
     </section>
   </main>
 {site_footer()}
-  <script src="../../search.js"></script>
+  <script src="../../search.js" type="module"></script>
 </body>
 </html>
 '''

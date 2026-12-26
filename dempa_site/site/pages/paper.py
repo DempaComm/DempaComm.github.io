@@ -19,7 +19,10 @@ from dempa_site.site.revisions import public_revisions
 from dempa_site.site.layout import page_head, site_footer, site_header
 
 
-def rendered_paper_page(manifest: Paper, reading_paths: Sequence[ReadingPath] = ()) -> str:
+def rendered_paper_page(
+    manifest: Paper, reading_paths: Sequence[ReadingPath] = (), statement_count: int = 0,
+    related_html: str = "",
+) -> str:
     slug = html.escape(manifest["slug"], quote=True)
     title = html.escape(manifest["title"])
     summary = html.escape(manifest["summary"])
@@ -31,15 +34,25 @@ def rendered_paper_page(manifest: Paper, reading_paths: Sequence[ReadingPath] = 
         for tag in manifest["tags"]
     )
     tags_html = (
-        f'        <div class="paper-tags">\n{tag_chips}\n        </div>'
-        if manifest.original_url
-        else '        <p>電波通信に対応記事なし</p>'
+        f"""      <section aria-labelledby="paper-tags-title">
+        <p class="section-number">TAGS</p>
+        <h2 id="paper-tags-title">{"電波通信のタグ" if manifest.original_url else "タグ"}</h2>
+        <div class="paper-tags">
+{tag_chips}
+        </div>
+      </section>"""
+        if manifest.tags else ""
     )
     keyword_chips = "\n".join(
         f'          <span class="keyword-chip">{html.escape(keyword)}</span>'
         for keyword in manifest["keywords"]
     )
     actions = public_file_actions(manifest, "", "          ")
+    if statement_count:
+        actions.append(
+            f'          <a href="../../statements/years/{year}/?paper={slug}">'
+            f'この原稿の定理等（{statement_count}件）</a>'
+        )
     if manifest["kind"] == BLOG_ONLY_KIND:
         original_action = original_article_action(manifest, "          ", primary=True)
         if original_action:
@@ -115,7 +128,7 @@ def rendered_paper_page(manifest: Paper, reading_paths: Sequence[ReadingPath] = 
   <main id="main-content">
     <article class="paper-detail">
       <div class="paper-meta">
-        <span>初出 <a class="paper-year-link" href="../../archive/{year}/" aria-label="{year}年の記事一覧">{published_date}</a></span>
+        <span>{"初出" if manifest.original_url else "数識電収で初出"} <a class="paper-year-link" href="../../archive/{year}/" aria-label="{year}年の記事一覧">{published_date}</a></span>
         <span>原稿番号 {slug}</span>{kind_badge}
       </div>
       <section aria-labelledby="files-title">
@@ -125,11 +138,7 @@ def rendered_paper_page(manifest: Paper, reading_paths: Sequence[ReadingPath] = 
 {chr(10).join(actions)}
         </nav>
       </section>
-      <section aria-labelledby="paper-tags-title">
-        <p class="section-number">TAGS</p>
-        <h2 id="paper-tags-title">電波通信のタグ</h2>
 {tags_html}
-      </section>
       <section aria-labelledby="keywords-title">
         <p class="section-number">KEYWORDS</p>
         <h2 id="keywords-title">検索キーワード</h2>
@@ -144,6 +153,7 @@ def rendered_paper_page(manifest: Paper, reading_paths: Sequence[ReadingPath] = 
           <a href="../../lineage/#paper-{slug}">この原稿の系譜</a>
           <a href="../../graph/?paper={slug}">この原稿の関係図</a>
         </nav>
+        {related_html}
         <h3>この原稿を含む読書経路</h3>
         {paths_html}
         <p><a href="../../reading-paths/">すべての読書経路を見る</a></p>

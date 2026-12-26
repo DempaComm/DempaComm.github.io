@@ -26,7 +26,10 @@ from dempa_site.features import (
     run_site_features,
 )
 from dempa_site.features.statements import indexed_statements
+from dempa_site.features.proof_comparisons import proof_comparisons
+from dempa_site.features.paper_capabilities import paper_capabilities
 from dempa_site.features.reading_paths import paths_for_paper
+from dempa_site.features.relations import related_by_paper, rendered_related
 from dempa_site.features.base import FeatureGenerator
 from dempa_site.paths import RepositoryPaths, safe_relative_path
 from dempa_site.protection.hashes import protected_file_errors
@@ -142,12 +145,17 @@ def generate_static_pages(context: StageContext) -> None:
     )
 
     reading_paths = paths_for_paper(context.catalog)
+    related = related_by_paper(context.catalog)
+    capabilities = paper_capabilities(context.catalog)
     all_papers = [paper for _, paper in selected]
     for _, paper in selected:
         target_dir = output / "papers" / paper.slug
         target_dir.mkdir(parents=True)
         (target_dir / "index.html").write_text(
-            rendered_paper_page(paper, reading_paths.get(paper.slug, ())), encoding="utf-8"
+            rendered_paper_page(
+                paper, reading_paths.get(paper.slug, ()), capabilities[paper.slug].statement_count,
+                rendered_related(related[paper.slug], "../", "/"),
+            ), encoding="utf-8"
         )
 
     for tag, papers in context.catalog.tags.items():
@@ -192,6 +200,7 @@ def copy_public_files(context: StageContext) -> None:
     output = context.working_output
     root = context.paths.root
     copy_site_assets(root, output)
+    comparisons = proof_comparisons(context.catalog, indexed_statements(context.catalog))
 
     for manifest_path, paper in context.catalog.selected:
         source_dir = manifest_path.parent
@@ -213,6 +222,8 @@ def copy_public_files(context: StageContext) -> None:
                     rendered_public_html(
                         (source_dir / relative).read_text(encoding="utf-8"),
                         revision_link(paper, "../" * (len(relative.parts) - 1)),
+                        comparisons.by_paper.get(paper.slug)
+                        if paper.html_version and entry.path == paper.html_version.path else None,
                     ),
                     encoding="utf-8",
                 )

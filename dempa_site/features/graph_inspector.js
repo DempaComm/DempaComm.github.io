@@ -1,9 +1,9 @@
 import {activeEdges} from "./graph-model.js";
 import {html, makeSvg, button, link} from "./graph-dom.js";
 
-const relationText = (edge, options) => {
+const relationText = (edge, options, slug) => {
   const parts = [];
-  if (options.explicit && edge.explicit.length) parts.push("明示された関係");
+  if (options.explicit && edge.explicit.length) parts.push(edge.descriptions?.[slug] || "明示された関係");
   if (options.paths && edge.reading_paths.length) parts.push("読書経路");
   if (options.tags && edge.tags.length) parts.push(`共通タグ: ${edge.tags.join("・")}`);
   return parts.join(" / ");
@@ -76,7 +76,7 @@ export function renderInspector(state, on, focus = false) {
         on.openNeighborhood(target.slug, true);
       } else on.select(target.slug, true);
     });
-    item.append(html("span", "", target.title), html("small", "", relationText(edge, options)));
+    item.append(html("span", "", target.title), html("small", "", relationText(edge, options, node.slug)));
     section.append(item);
   });
   inspector.append(section, button("関係図に戻る ↑", on.returnToGraph, "graph-return"));

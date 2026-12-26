@@ -1,4 +1,5 @@
 import {visibleGraph, createLayout, stepLayout, fitView} from "./graph-model.js";
+import {searchKey} from "../search-terms.js";
 import {html, makeSvg, button, link, shortTitle} from "./graph-dom.js";
 import {defaults, readOptions as parseOptions, optionsUrl} from "./graph-state.js";
 import {paintLabels as paintLabelsView, highlight as highlightView, draw as drawView} from "./graph-view.js";
@@ -16,6 +17,7 @@ async function start() {
   const response = await fetch("paper-graph.json");
   if (!response.ok) throw new Error(`Graph data: HTTP ${response.status}`);
   const data = await response.json();
+  for (const node of data.nodes) node.search_text = searchKey(node.search_text);
   const byId = new Map(data.nodes.map(node => [node.slug, node]));
   const groups = new Map(data.groups.map(group => [group.id, group]));
   const locationKey = () => location.pathname + location.search;
@@ -172,7 +174,7 @@ async function start() {
   function render(restored = null, focusInspector = false) {
     cancelAnimationFrame(frame);
     if (!restored) rememberPositions();
-    graph = visibleGraph(data, options);
+    graph = visibleGraph(data, {...options, q: searchKey(options.q || "")});
     if (!graph.nodes.some(node => node.slug === selected)) selected = "";
     hovered = "";
     layout = createLayout(graph.nodes, graph.edges, positions);

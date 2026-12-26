@@ -14,6 +14,7 @@ from dempa_site.features.reading_paths import (
 )
 from dempa_site.features.relation_graph import generate_relation_graph
 from dempa_site.features.statements import generate_statements
+from dempa_site.features.urysohn_catalogue import generate_urysohn_catalogue
 
 
 # Add production feature instances here. Keeping this immutable makes the
@@ -53,6 +54,11 @@ SITE_FEATURES: tuple[SiteFeature, ...] = (
     FunctionFeature(
         name="matsushima-errata",
         generator=generate_matsushima_errata,
+        required=True,
+    ),
+    FunctionFeature(
+        name="urysohn-catalogue",
+        generator=generate_urysohn_catalogue,
         required=True,
     ),
     FunctionFeature(

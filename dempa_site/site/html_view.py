@@ -8,10 +8,12 @@ import re
 
 
 class _PublicHTML(HTMLParser):
-    def __init__(self, source: str, revision_link: str) -> None:
+    def __init__(self, source: str, revision_link: str, comparisons: dict[str, str]) -> None:
         super().__init__(convert_charrefs=False)
         self.source = source
         self.revision_link = revision_link
+        self.comparisons = comparisons
+        self.div_endings: list[str] = []
         self.reader_nav = False
         self.pdf_link = False
         self.line_offsets = [0]
@@ -35,6 +37,8 @@ class _PublicHTML(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = dict(attrs)
         classes = set((attributes.get("class") or "").split())
+        if tag == "div":
+            self.div_endings.append(self.comparisons.get(attributes.get("id") or "", ""))
         if tag == "nav":
             self.reader_nav = attributes.get("aria-label") == "HTML版の案内"
         if tag == "a" and self.reader_nav and self.revision_link:
@@ -89,6 +93,11 @@ class _PublicHTML(HTMLParser):
                 self.edits.append((start, start, f'<span class="{css}" tabindex="-1">'))
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "div" and self.div_endings:
+            guide = self.div_endings.pop()
+            if guide:
+                end = self.source.index(">", self.source_offset()) + 1
+                self.edits.append((end, end, guide))
         if tag == "nav":
             self.reader_nav = False
         if tag == "a" and self.pdf_link:
@@ -129,9 +138,11 @@ class _PublicHTML(HTMLParser):
         self.handle_data(unescape(f"&#{name};"))
 
 
-def rendered_public_html(source: str, revision_link: str = "") -> str:
+def rendered_public_html(
+    source: str, revision_link: str = "", comparisons: dict[str, str] | None = None,
+) -> str:
     """Add language, search boundaries and scroll wrappers only to the export."""
-    parser = _PublicHTML(source, revision_link)
+    parser = _PublicHTML(source, revision_link, comparisons or {})
     parser.feed(source)
     parser.close()
     # Pagefind's anchor labels omit MathML even when it indexes its text.

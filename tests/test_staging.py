@@ -39,6 +39,7 @@ class StagingPipelineTest(unittest.TestCase):
         "github-tools",
         "kodama-nagami",
         "matsushima-errata",
+        "urysohn-catalogue",
     }
 
     def setUp(self) -> None:

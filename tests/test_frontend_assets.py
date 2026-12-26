@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from dempa_site.features.relation_graph import GRAPH_ASSETS
-from dempa_site.site.assets import PACKAGE_SCRIPTS, ROOT_SCRIPTS, STYLE_PARTS, stylesheet_bytes
+from dempa_site.site.assets import PACKAGE_SCRIPTS, ROOT_SCRIPTS, STYLE_PARTS, stylesheet_bytes, write_search_aliases
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +32,7 @@ class FrontendAssetsTest(unittest.TestCase):
     def test_public_javascript_syntax_and_module_dependencies(self):
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)
+            write_search_aliases(target)
             (target / "package.json").write_text('{"type":"module"}')
             sources = {name: ROOT / name for name in ROOT_SCRIPTS}
             sources.update({name: ROOT / "dempa_site/site" / source

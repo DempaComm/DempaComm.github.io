@@ -10,6 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from dempa_site.features.exploration_common import rendered_exploration_page
+from dempa_site.features.materials import MaterialIndex
 from dempa_site.site.cards import has_matsushima_errata
 
 CATEGORIES = {"typographical": "単純な誤植", "mathematical": "数学的疑義・証明の補足", "notation": "参考注・撤回"}
@@ -136,6 +137,7 @@ def generate_matsushima_errata(catalog, output: Path) -> None:
             f'<ul>{"".join(_reference(ref) for ref in references.values())}</ul>'
             '<script src="errata.js" defer></script>')
     write_page(target, "原本の頁から誤植表を引く", body)
+    index = MaterialIndex()
     for i, page in enumerate(pages):
         items = by_page.get(page, [])
         nav = ['<a href="../">頁の一覧</a>']
@@ -155,3 +157,7 @@ def generate_matsushima_errata(catalog, output: Path) -> None:
                 + "".join(_entry(issue, mathml, references) for issue in items)
                 + related + _lookup_form("../"))
         write_page(target / str(page), f"原本{page}頁の誤植・注記", body, page)
+        index.add_page(f"/{base}{page}/", f"松島与三『多様体入門』誤植表・原本{page}頁", body)
+    if {record["id"] for record in index.records} != seen:
+        raise ValueError("誤植表と検索項目が一致しません")
+    index.write(target)

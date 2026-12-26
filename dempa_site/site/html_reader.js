@@ -4,8 +4,12 @@
   let frame = 0;
   const updateScrollRegions = () => {
     frame = 0;
-    for (const region of regions) {
-      const overflowing = region.scrollWidth > region.clientWidth + 1;
+    // Read all widths before changing the DOM. A long paper can contain
+    // thousands of inline formulae and would otherwise reflow for each one.
+    const overflow = regions.map(region => region.scrollWidth > region.clientWidth + 1);
+    regions.forEach((region, index) => {
+      const overflowing = overflow[index];
+      if (region.hasAttribute("tabindex") && region.classList.contains("math-overflow") === overflowing) return;
       region.tabIndex = overflowing ? 0 : -1;
       region.classList.toggle("math-overflow", overflowing);
       if (overflowing) {
@@ -15,7 +19,7 @@
         region.removeAttribute("role");
         region.removeAttribute("aria-label");
       }
-    }
+    });
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(updateScrollRegions);

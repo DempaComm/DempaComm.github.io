@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -16,6 +17,37 @@ from dempa_site.config import (
 from dempa_site.manifests.model import Paper
 from dempa_site.site.cards import paper_card
 from dempa_site.site.layout import CONTENT_LICENSE_NOTICE, page_head, site_navigation
+from dempa_site.site.revisions import public_revisions
+
+
+def _recent_revisions(selected: Sequence[tuple[Path, Paper]]) -> str:
+    latest = []
+    for _, paper in selected:
+        notes = public_revisions(paper)
+        if notes:
+            latest.append((notes[0], paper))
+    if not latest:
+        return ""
+    latest.sort(key=lambda pair: pair[0].date, reverse=True)
+    rows = []
+    for note, paper in latest:
+        date = note.date.date().isoformat()
+        rows.append(
+            f'<li><time datetime="{date}">{date}</time><span>{note.label}</span>'
+            f'<a href="papers/{html.escape(paper.slug)}/#corrections-title">{html.escape(paper.title)}</a></li>'
+        )
+    rest = ""
+    if len(rows) > 5:
+        rest = (f'<details><summary>以前の改訂も見る（残り{len(rows) - 5}件）</summary>'
+                f'<ol class="revision-list">{"".join(rows[5:])}</ol></details>')
+    return f"""    <section id="recent-revisions" aria-labelledby="recent-title">
+      <div class="section-heading">
+        <div><p class="section-number">REVISIONS</p><h2 id="recent-title">最近改訂した原稿</h2></div>
+        <p>各原稿の最終改訂日順。<a href="feed.xml">新着・改訂のRSS</a></p>
+      </div>
+      <ol class="revision-list">{"".join(rows[:5])}</ol>
+      {rest}
+    </section>"""
 
 
 def rendered_home_page(selected: Sequence[tuple[Path, Paper]]) -> str:
@@ -51,7 +83,7 @@ def rendered_home_page(selected: Sequence[tuple[Path, Paper]]) -> str:
     <section class="home-search" aria-label="記事を探す">
       <form class="fulltext-search-form" role="search" action="search/" method="get">
         <label for="home-query">全{len(selected)}原稿を検索</label>
-        <div><input id="home-query" name="q" type="search" placeholder="題名・タグ・本文に含まれる言葉"><button type="submit">検索</button></div>
+        <div><input id="home-query" name="q" type="search" placeholder="題名・本文・文献・誤植の項目番号"><button type="submit">検索</button></div>
       </form>
       <nav class="home-browse-links" aria-label="探し方を選ぶ">
         <a href="archive/">全原稿</a><a href="math/">数学記事総覧</a>
@@ -73,6 +105,7 @@ def rendered_home_page(selected: Sequence[tuple[Path, Paper]]) -> str:
       </div>
     </section>
 
+{_recent_revisions(selected)}
     <section class="paper-discovery" aria-labelledby="discovery-title">
       <div class="section-heading">
         <div>
