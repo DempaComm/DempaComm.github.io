@@ -407,6 +407,8 @@ class SiteOutputContractTest(unittest.TestCase):
         self.assertIn("全体が見える位置に戻す", graph_page)
         self.assertIn("Tab・Enterと表示ボタンでも操作できます", graph_page)
         self.assertIn('src="graph.js" type="module"', graph_page)
+        self.assertIn('rel="preload" as="fetch" href="paper-graph.json" crossorigin', graph_page)
+        self.assertNotIn('rel="modulepreload" href="graph-worker.js"', graph_page)
         self.assertIn('href="graph.css"', graph_page)
         self.assertIn('id="graph-content"', graph_page)
         self.assertIn('id="graph-detail"', graph_page)
@@ -414,7 +416,8 @@ class SiteOutputContractTest(unittest.TestCase):
             GRAPH_SCRIPT_PATH.read_text(encoding="utf-8"),
             self.read("graph/graph.js"),
         )
-        for source, output in (("graph_model.js", "graph-model.js"), ("relation_graph.css", "graph.css")):
+        for source, output in (("graph_model.js", "graph-model.js"), ("graph_worker.js", "graph-worker.js"),
+                               ("relation_graph.css", "graph.css")):
             self.assertEqual(GRAPH_SCRIPT_PATH.with_name(source).read_text(encoding="utf-8"),
                              self.read(f"graph/{output}"))
 

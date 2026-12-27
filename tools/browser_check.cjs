@@ -185,7 +185,7 @@ async function run() {
       await page.locator('#graph-empty-reset').click();
       await page.waitForFunction(total => document.querySelectorAll('#paper-graph [data-graph-slug]').length === total, total);
       report.checks.push(`${width}: graph keyboard selection, zoom, return, neighborhood, empty and reset`);
-      // This branch replaces the graph as well as the selected detail panel.
+      // Changing the neighborhood can remove the chosen paper from the visible graph.
       await go('/graph/?paper=2026-07-02-01');
       await page.locator('#paper-graph [data-graph-slug="2026-06-28-01"]').press('Enter');
       const outsideSlug = graphData.nodes.find(node => node.title === 'Baire 空間の話').slug;
@@ -276,6 +276,7 @@ async function run() {
         report.checks.push(`${width}: graph return reveals an offscreen paper (${expandedMode ? 'expanded' : 'normal'})`);
         if (expandedMode) await page.keyboard.press('Escape');
       }
+      if (width === 1280) await require('./browser_graph_updates.cjs')(page, go, report, graphData);
       await require('./browser_kodama_nagami.cjs')(page, go, width, output, report);
       await context.close();
     }

@@ -76,6 +76,24 @@ const anchors = {
   algebra: [70, 220], other: [-270, 210],
 };
 
+// Text, date and subject filters select a subset of the same map. A change
+// to the forces or to the local neighborhood calls for a different layout.
+export function layoutKey(options) {
+  const links = options.citations ? "citations" : [options.tags, options.paths, options.explicit].join(",");
+  return [links, options.spacing, options.paper, options.paper ? options.depth : ""].join("/");
+}
+
+export function initialPositions(data, options) {
+  const positions = new Map();
+  if (options.spacing !== 100 || options.paper ||
+      (!options.citations && !(options.tags && options.paths && options.explicit))) return positions;
+  const saved = data.layouts?.[options.citations ? "citations" : "all"];
+  for (const [slug, [x, y]] of Object.entries(saved || {})) {
+    if (Number.isFinite(x) && Number.isFinite(y)) positions.set(slug, {x, y});
+  }
+  return positions;
+}
+
 export function createLayout(nodes, edges, previous = new Map()) {
   const points = nodes.map(node => {
     const anchor = anchors[node.group] || anchors.other;
@@ -103,7 +121,8 @@ export function stepLayout(layout, spacing = 1) {
       let dx = b.x - a.x, dy = b.y - a.y;
       // Coincident restored/dragged points still need a deterministic separation.
       if (Math.abs(dx) + Math.abs(dy) < 0.001) { dx = 0.1; dy = 0.1; }
-      const distance = Math.hypot(dx, dy);
+      // Coordinates are bounded graph units. This runs once per pair per step.
+      const distance = Math.sqrt(dx * dx + dy * dy);
       const force = Math.min(6, 1450 * spacing * spacing / (distance * distance + 40)) +
         Math.max(0, 24 - distance) * 0.16;
       const fx = dx / distance * force, fy = dy / distance * force;
@@ -112,7 +131,7 @@ export function stepLayout(layout, spacing = 1) {
   }
   for (const edge of links) {
     const dx = edge.target.x - edge.source.x, dy = edge.target.y - edge.source.y;
-    const distance = Math.hypot(dx, dy) || 1;
+    const distance = Math.sqrt(dx * dx + dy * dy) || 1;
     const force = (distance - 65 * spacing) * 0.017 * Math.min(1.8, Math.sqrt(edge.weight || 1));
     const fx = dx / distance * force, fy = dy / distance * force;
     edge.source.vx += fx; edge.source.vy += fy;
@@ -131,6 +150,11 @@ export function stepLayout(layout, spacing = 1) {
   }
   layout.iteration += 1;
   return movement / Math.max(points.length, 1);
+}
+
+export function settleLayout(layout, steps, spacing) {
+  for (let step = 0; step < steps; step += 1) stepLayout(layout, spacing);
+  return layout;
 }
 
 export function fitView(points, aspect = 1.5) {

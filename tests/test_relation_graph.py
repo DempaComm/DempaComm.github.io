@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from dempa_site.features.relation_graph import _graph_data, _tag_connections
+from dempa_site.features.relation_graph import _graph_data, _precompute_layouts, _tag_connections
 from dempa_site.features.citations import citation_edges, rendered_citations
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +26,27 @@ def paper(index: int, tags: tuple[str, ...] = ("数学", "位相空間", "距離
 
 
 class RelationGraphTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed to precompute layouts")
+    def test_precomputed_maps_are_deterministic_and_citations_only_include_linked_papers(self):
+        data = {
+            "nodes": [{"slug": slug, "group": "topology"} for slug in ("a", "b", "c")],
+            "edges": [{"source": "a", "target": "b", "tags": ["位相"], "weight": 1}],
+            "citations": [{"source": "b", "target": "c", "weight": 2}],
+        }
+        layouts = _precompute_layouts(data)
+        self.assertEqual(layouts, _precompute_layouts(data))
+        self.assertEqual({"a", "b", "c"}, set(layouts["all"]))
+        self.assertEqual({"b", "c"}, set(layouts["citations"]))
+        for positions in layouts.values():
+            self.assertEqual(len(positions), len({tuple(xy) for xy in positions.values()}))
+            for x, y in positions.values():
+                self.assertTrue(abs(x) < 1000 and abs(y) < 1000)
+        self.assertNotEqual(layouts["all"]["b"], layouts["citations"]["b"])
+
+    def test_python_only_preview_can_fall_back_to_browser_layout(self):
+        with patch("dempa_site.features.relation_graph.shutil.which", return_value=None):
+            self.assertEqual({}, _precompute_layouts({}))
+
     def test_citations_require_an_exact_bibliography_url_and_preserve_direction(self):
         source, target, absent = [paper(i) for i in range(3)]
         url = "https://concious4410.hatenablog.com/entry/2023/06/20/"

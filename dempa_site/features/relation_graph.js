@@ -1,8 +1,8 @@
-import {visibleGraph, createLayout, stepLayout, fitView} from "./graph-model.js";
+import {visibleGraph, layoutKey, initialPositions, createLayout, stepLayout, settleLayout, fitView} from "./graph-model.js";
 import {searchKey} from "../search-terms.js";
-import {html, makeSvg, button, link, shortTitle} from "./graph-dom.js";
+import {html, button, link, shortTitle} from "./graph-dom.js";
 import {defaults, readOptions as parseOptions, optionsUrl} from "./graph-state.js";
-import {paintLabels as paintLabelsView, highlight as highlightView, draw as drawView} from "./graph-view.js";
+import {createGraphView, paintLabels as paintLabelsView, highlight as highlightView, draw, movePoint} from "./graph-view.js";
 import {renderInspector} from "./graph-inspector.js";
 
 const $ = id => document.getElementById(id);
@@ -32,14 +32,19 @@ async function start() {
   let hovered = "";
   let keyboardSlug = selected;
   let positions = new Map(initial?.positions || []);
+  let positionKey = "";
   let graph = {nodes: [], edges: []};
   let layout;
   let view;
   let fitted;
   let nodeElements = new Map();
   let edgeElements = [];
-  let degrees = new Map();
+  let arrow;
+  const labels = {order: []};
   let frame = 0;
+  let solver = null;
+  let zoomFrame = 0;
+  let wheelBounds;
   let saveTimer = 0;
   let searchTimer = 0;
   let paused = initial?.paused ?? reducedMotion.matches;
@@ -85,16 +90,35 @@ async function start() {
     $("graph-context").hidden = !options.paper;
     $("graph-context").textContent = options.paper ? `${shortTitle(byId.get(options.paper).title, 24)} · ${options.depth}段階のつながり` : "";
   };
-  const viewState = () => ({svg, list, options, selected, hovered, graph, layout, view, fitted, nodeElements, edgeElements, degrees, scale});
-  const aspect = () => Math.max(0.45, svg.clientWidth / Math.max(1, svg.clientHeight));
-  const world = (x, y) => new DOMPoint(x, y).matrixTransform(svg.getScreenCTM().inverse());
-  const scale = () => Math.max(0.1, svg.getScreenCTM()?.a || 1);
+  const viewState = () => ({options, selected, hovered, graph, layout, view, fitted, nodeElements, edgeElements, labels, arrow});
+  const measure = () => {
+    const bounds = svg.getBoundingClientRect();
+    labels.width = Math.max(1, bounds.width);
+    labels.height = Math.max(1, bounds.height);
+  };
+  const aspect = () => Math.max(0.45, labels.width / labels.height);
+  // The SVG uses xMidYMid meet, including letterboxing on narrow screens.
+  const unitsPerPixel = () => Math.max(view.width / labels.width, view.height / labels.height);
+  const syncGraph = createGraphView(svg, list, groups, {
+    hover(slug) {
+      if (hovered === slug || (drag && slug)) return;
+      hovered = slug;
+      highlight();
+    },
+    click(slug, focus) { if (!suppressClick) select(slug, focus); },
+    select,
+  });
 
   function paintLabels() { paintLabelsView(viewState()); }
-  const applyView = () => {
+  const applyView = (refreshLabels = true) => {
+    if (zoomFrame) cancelAnimationFrame(zoomFrame);
+    zoomFrame = 0;
+    wheelBounds = null;
     svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.width} ${view.height}`);
-    $("graph-zoom-level").value = `${Math.round(fitted.width / view.width * 100)}%`;
-    paintLabels();
+    const level = `${Math.round(fitted.width / view.width * 100)}%`;
+    if ($("graph-zoom-level").value !== level) $("graph-zoom-level").value = level;
+    labels.unit = Math.min(10, unitsPerPixel());
+    if (refreshLabels) paintLabels();
   };
   const fit = () => {
     fitted = fitView(layout.points, aspect());
@@ -104,12 +128,21 @@ async function start() {
   };
   const zoom = (factor, x, y) => {
     if (!layout) return;
-    const anchor = x === undefined ? {x: view.x + view.width / 2, y: view.y + view.height / 2} : world(x, y);
     const nextWidth = Math.max(fitted.width / 6, Math.min(fitted.width * 2, view.width * factor));
+    if (nextWidth === view.width) return;
+    const anchor = {x: view.x + view.width / 2, y: view.y + view.height / 2};
+    if (x !== undefined) {
+      wheelBounds ??= svg.getBoundingClientRect();
+      anchor.x += (x - wheelBounds.left - wheelBounds.width / 2) * unitsPerPixel();
+      anchor.y += (y - wheelBounds.top - wheelBounds.height / 2) * unitsPerPixel();
+    }
     const ratio = nextWidth / view.width;
     view = {x: anchor.x - (anchor.x - view.x) * ratio, y: anchor.y - (anchor.y - view.y) * ratio,
       width: nextWidth, height: view.height * ratio};
-    applyView(); saveSoon();
+    // Integrate every wheel delta around its actual pointer position but paint once per frame.
+    if (x === undefined) applyView();
+    else if (!zoomFrame) zoomFrame = requestAnimationFrame(() => applyView());
+    saveSoon();
   };
   const pan = (x, y) => {
     view.x += x * view.width * 0.15; view.y += y * view.height * 0.15;
@@ -130,7 +163,47 @@ async function start() {
     saveSoon();
   }
   function highlight() { highlightView(viewState()); }
-  function draw() { drawView(viewState()); }
+  function cancelSolver() {
+    if (!solver) return;
+    solver.terminate();
+    solver = null;
+    svg.removeAttribute("aria-busy");
+  }
+  function startSolver(candidate, steps, spacing) {
+    // Small neighborhoods are faster to place directly than to start a worker.
+    if (candidate.points.length < 48 || typeof Worker === "undefined") return false;
+    try {
+      const worker = new Worker(new URL("./graph-worker.js", import.meta.url), {type: "module"});
+      solver = worker;
+      const finish = result => {
+        if (solver !== worker) return;
+        cancelSolver();
+        layout = result;
+        // Respect any pan or zoom performed while the calculation was running.
+        if (view.x === fitted.x && view.y === fitted.y && view.width === fitted.width) {
+          fitted = fitView(layout.points, aspect());
+          view = {...fitted};
+          applyView(false);
+        }
+        draw(viewState());
+        paintLabels();
+        if (layout.iteration < 300) animate();
+        saveSoon();
+      };
+      worker.onmessage = event => finish(event.data);
+      worker.onerror = event => {
+        event.preventDefault();
+        if (solver === worker) finish(settleLayout(candidate, steps, spacing));
+      };
+      // Finish all but a brief settling animation before returning to the page.
+      worker.postMessage({layout: candidate, steps: Math.max(steps, 270), spacing});
+      svg.setAttribute("aria-busy", "true");
+      return true;
+    } catch {
+      cancelSolver();
+      return false;
+    }
+  }
   function animate() {
     cancelAnimationFrame(frame);
     if (paused) return;
@@ -138,7 +211,8 @@ async function start() {
       if (document.hidden || paused) { frame = 0; return; }
       let movement = 0;
       for (let step = 0; step < 3; step += 1) movement = stepLayout(layout, options.spacing / 100);
-      draw();
+      draw(viewState());
+      paintLabels();
       if (layout.iteration < 300 && movement > 0.012) frame = requestAnimationFrame(tick);
       else { frame = 0; saveSoon(); }
     };
@@ -181,6 +255,14 @@ async function start() {
   }
   function render(restored = null, focusInspector = false) {
     cancelAnimationFrame(frame);
+    const key = layoutKey(options);
+    const interrupted = solver && key === positionKey;
+    cancelSolver();
+    if (drag) {
+      if (svg.hasPointerCapture(drag.id)) svg.releasePointerCapture(drag.id);
+      drag = null;
+      svg.classList.remove("is-dragging");
+    }
     if (!restored) rememberPositions();
     graph = visibleGraph(data, {...options, q: searchKey(options.q || "")});
     if (!graph.nodes.some(node => node.slug === selected)) selected = "";
@@ -188,54 +270,22 @@ async function start() {
       selected = graph.matches[0];
     }
     hovered = "";
+    if (!restored && key !== positionKey) positions = initialPositions(data, options);
+    positionKey = key;
+    // Subsets retain the map (including manual moves). Only a new custom
+    // arrangement or an older data file needs the browser-side force solver.
+    const settle = !restored && (interrupted || graph.nodes.some(node => !positions.has(node.slug)));
     layout = createLayout(graph.nodes, graph.edges, positions);
-    // Start with an already legible arrangement, then gently settle the remaining forces.
-    if (!restored) for (let step = 0; step < (reducedMotion.matches || paused ? 300 : 110); step += 1) stepLayout(layout, options.spacing / 100);
-    degrees = new Map(graph.nodes.map(node => [node.slug, 0]));
-    graph.edges.forEach(edge => { degrees.set(edge.source, degrees.get(edge.source) + 1); degrees.set(edge.target, degrees.get(edge.target) + 1); });
-    svg.replaceChildren(); nodeElements = new Map(); edgeElements = [];
-    const lines = makeSvg("g", {class: "graph-links", "aria-hidden": "true"});
-    const dots = makeSvg("g", {class: "graph-nodes"});
-    if (options.citations) {
-      const marker = makeSvg("marker", {id: "citation-arrow", markerUnits: "userSpaceOnUse",
-        viewBox: "0 0 18 10", refX: 18, refY: 5, orient: "auto"});
-      marker.append(makeSvg("path", {d: "M0 1 L9 5 L0 9 Z", fill: "#efbd77"}));
-      const defs = makeSvg("defs");
-      defs.append(marker);
-      svg.append(defs);
+    if (settle) {
+      const steps = reducedMotion.matches || paused ? 300 : 110;
+      const spacing = options.spacing / 100;
+      if (startSolver(layout, steps, spacing)) {
+        const preview = initialPositions(data, {...defaults, citations: options.citations});
+        layout = createLayout(graph.nodes, graph.edges, preview);
+      } else settleLayout(layout, steps, spacing);
     }
-    graph.edges.forEach(edge => {
-      const kind = options.citations ? "citation" : options.explicit && edge.explicit.length
-        ? "explicit" : options.paths && edge.reading_paths.length ? "paths" : "tags";
-      const element = makeSvg("line", {class: "graph-connection " + kind, "vector-effect": "non-scaling-stroke"});
-      if (options.citations) element.setAttribute("marker-end", "url(#citation-arrow)");
-      lines.append(element); edgeElements.push({element, edge});
-    });
     if (!graph.nodes.some(node => node.slug === keyboardSlug)) keyboardSlug = selected || graph.nodes[0]?.slug;
-    graph.nodes.forEach(node => {
-      const group = makeSvg("g", {class: "graph-point", role: "button", tabindex: node.slug === keyboardSlug ? "0" : "-1",
-        "aria-label": `${node.title}、${node.year}年、つながり${degrees.get(node.slug)}件`, "data-graph-slug": node.slug});
-      group.style.setProperty("--node-color", groups.get(node.group).color);
-      const title = makeSvg("title"); title.textContent = node.title;
-      const hit = makeSvg("circle", {class: "graph-point-hit"});
-      const ring = makeSvg("circle", {class: "graph-point-ring", "vector-effect": "non-scaling-stroke"});
-      const dot = makeSvg("circle", {class: "graph-point-dot"});
-      const text = makeSvg("text", {class: "graph-point-label", "aria-hidden": "true"}); text.textContent = shortTitle(node.title);
-      group.append(title, hit, ring, dot, text); dots.append(group);
-      nodeElements.set(node.slug, {group, dot, hit, ring, text});
-      group.addEventListener("pointerenter", event => { if (event.pointerType !== "touch" && !drag) { hovered = node.slug; highlight(); } });
-      group.addEventListener("pointerleave", () => { hovered = ""; highlight(); });
-      group.addEventListener("focus", () => { hovered = node.slug; highlight(); });
-      group.addEventListener("blur", () => { hovered = ""; highlight(); });
-      group.addEventListener("click", event => { event.stopPropagation(); if (!suppressClick) select(node.slug, event.detail === 0); });
-    });
-    svg.append(lines, dots);
-    list.replaceChildren();
-    [...graph.nodes].sort((a, b) => b.order - a.order).forEach(node => {
-      const item = html("li");
-      const control = button(node.title, () => select(node.slug, true), "graph-list-select");
-      control.dataset.graphSlug = node.slug; item.append(control); list.append(item);
-    });
+    ({nodeElements, edgeElements, arrow} = syncGraph(graph, options, keyboardSlug));
     $("graph-count").textContent = `${graph.nodes.length} / ${data.nodes.length} 原稿 · ${graph.edges.length} つながり`;
     $("graph-list-count").textContent = `${graph.nodes.length}件`;
     if (options.citations) {
@@ -245,12 +295,13 @@ async function start() {
     }
     $("graph-empty").hidden = Boolean(graph.nodes.length);
     synchronizeControls();
+    measure();
     fitted = fitView(layout.points, aspect());
     view = restored?.view && Object.values(restored.view).every(Number.isFinite) && restored.view.width > 0 && restored.view.height > 0
       ? {...restored.view} : {...fitted};
     if (restored?.fitted) fitted = {...restored.fitted};
-    draw(); applyView(); showInspector(focusInspector); highlight();
-    if (!restored) animate();
+    applyView(false); draw(viewState()); showInspector(focusInspector); highlight();
+    if (settle && !solver && layout.iteration < 300) animate();
     saveSoon();
   }
   function change(focusInspector = false) { clearTimeout(searchTimer); updateUrl(); render(null, focusInspector); }
@@ -266,12 +317,14 @@ async function start() {
     control.append(html("span", "graph-group-dot"), html("span", "", group.label), html("small", "", String(group.count)));
     $("graph-legend").append(control);
   });
-  $("graph-query").addEventListener("input", () => {
+  function queueSearch(event) {
     options.q = $("graph-query").value;
     if (options.citations) { options.paper = ""; selected = ""; }
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(change, 160);
-  });
+    if (!event.isComposing) searchTimer = setTimeout(change, 70);
+  }
+  $("graph-query").addEventListener("input", queueSearch);
+  $("graph-query").addEventListener("compositionend", queueSearch);
   for (const key of ["tag", "year", "content"]) $(`graph-${key}`).addEventListener("change", event => { options[key] = event.target.value; change(); });
   for (const key of ["tags", "paths", "explicit", "orphans", "citations"]) $("graph-" + key).addEventListener("change", event => { options[key] = event.target.checked; change(); });
   $("graph-labels").addEventListener("change", event => { options.labels = event.target.value; updateUrl(); paintLabels(); saveSoon(); });
@@ -292,16 +345,18 @@ async function start() {
   $("graph-motion").addEventListener("click", () => {
     paused = !paused; updateMotion();
     if (paused) cancelAnimationFrame(frame);
-    else { layout.iteration = 120; animate(); }
+    else if (!solver) { layout.iteration = 120; animate(); }
     saveSoon();
   });
   reducedMotion.addEventListener("change", () => { if (reducedMotion.matches) { paused = true; cancelAnimationFrame(frame); updateMotion(); } });
   svg.addEventListener("wheel", event => { event.preventDefault(); zoom(Math.exp(Math.max(-80, Math.min(80, event.deltaY)) * 0.003), event.clientX, event.clientY); }, {passive: false});
   svg.addEventListener("pointerdown", event => {
     if (event.pointerType === "touch" || event.button !== 0) return;
+    if (zoomFrame) applyView();
     const slug = event.target.closest("[data-graph-slug]")?.dataset.graphSlug;
-    drag = {id: event.pointerId, slug, x: event.clientX, y: event.clientY, start: world(event.clientX, event.clientY), moved: false};
-    if (slug) { layout.byId.get(slug).pinned = true; cancelAnimationFrame(frame); }
+    drag = {id: event.pointerId, slug, x: event.clientX, y: event.clientY, moved: false,
+      origin: {...view}, inverse: svg.getScreenCTM().inverse()};
+    if (slug) { cancelSolver(); layout.byId.get(slug).pinned = true; cancelAnimationFrame(frame); }
     svg.setPointerCapture(event.pointerId);
   });
   svg.addEventListener("pointermove", event => {
@@ -310,11 +365,15 @@ async function start() {
     if (Math.hypot(dx, dy) > 3) drag.moved = true;
     if (!drag.moved) return;
     svg.classList.add("is-dragging");
-    const point = world(event.clientX, event.clientY);
     if (drag.slug) {
-      const target = layout.byId.get(drag.slug); target.x = point.x; target.y = point.y; draw();
+      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(drag.inverse);
+      const target = layout.byId.get(drag.slug);
+      target.x = point.x; target.y = point.y;
+      movePoint(viewState(), target);
     } else {
-      view.x -= point.x - drag.start.x; view.y -= point.y - drag.start.y; applyView();
+      view.x = drag.origin.x - dx * drag.inverse.a;
+      view.y = drag.origin.y - dy * drag.inverse.d;
+      applyView();
     }
   });
   const endDrag = event => {
@@ -377,7 +436,8 @@ async function start() {
   });
   new ResizeObserver(() => {
     if (!view) return;
-    if (Math.abs(view.width / view.height - aspect()) < 0.001) { paintLabels(); return; }
+    measure();
+    if (Math.abs(view.width / view.height - aspect()) < 0.001) { applyView(); return; }
     const zoomFactor = fitted.width / view.width;
     const offsetX = (view.x + view.width / 2 - fitted.x - fitted.width / 2) / fitted.width;
     const offsetY = (view.y + view.height / 2 - fitted.y - fitted.height / 2) / fitted.height;

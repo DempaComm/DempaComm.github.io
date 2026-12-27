@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from collections import Counter
 from itertools import combinations
+import json
 from math import log
 from pathlib import Path
+import shutil
+import subprocess
 
 from dempa_site.catalog.metadata import SiteCatalog
 from dempa_site.catalog.search_terms import expanded_search_terms
@@ -24,6 +27,7 @@ GENERIC_TAGS = frozenset({"数学", "すべて", "雑談", "僕のお気に入�
 GRAPH_ASSETS = {
     "graph.js": "relation_graph.js",
     "graph-model.js": "graph_model.js",
+    "graph-worker.js": "graph_worker.js",
     "graph-dom.js": "graph_dom.js",
     "graph-state.js": "graph_state.js",
     "graph-view.js": "graph_view.js",
@@ -150,10 +154,24 @@ def _graph_data(catalog: SiteCatalog) -> dict:
     }
 
 
+def _precompute_layouts(data: dict) -> dict:
+    """Run the same deterministic model used for interactive layout changes."""
+    node = shutil.which("node")
+    if not node:
+        # A Python-only preview can still compute positions in the browser.
+        return {}
+    result = subprocess.run(
+        [node, str(GRAPH_SCRIPT_PATH.with_name("graph_layout.mjs"))],
+        input=json.dumps(data), stdout=subprocess.PIPE, text=True, check=True, timeout=60,
+    )
+    return json.loads(result.stdout)
+
+
 def generate_relation_graph(catalog: SiteCatalog, output: Path) -> None:
     target = output / "graph"
     target.mkdir(parents=True)
     data = _graph_data(catalog)
+    data["layouts"] = _precompute_layouts(data)
     write_json(target / "paper-graph.json", data)
     for name, source in GRAPH_ASSETS.items():
         (target / name).write_bytes(Path(__file__).with_name(source).read_bytes())
@@ -207,7 +225,14 @@ def generate_relation_graph(catalog: SiteCatalog, output: Path) -> None:
             canonical_path="/graph/",
             body=body,
             body_class="graph-page",
-            extra_head='<link rel="stylesheet" href="graph.css">\n',
+            extra_head=(
+                '<link rel="stylesheet" href="graph.css">\n'
+                '<link rel="preload" as="fetch" href="paper-graph.json" crossorigin>\n'
+                '<link rel="modulepreload" href="../search-terms.js">\n'
+                '<link rel="modulepreload" href="../search-aliases.js">\n'
+                + "".join(f'<link rel="modulepreload" href="{name}">\n'
+                          for name in GRAPH_ASSETS if name.endswith(".js") and name != "graph-worker.js")
+            ),
         ),
         encoding="utf-8",
     )

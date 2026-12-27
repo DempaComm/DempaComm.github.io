@@ -2,12 +2,29 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 
 const source = await readFile(new URL("../dempa_site/features/graph_model.js", import.meta.url), "utf8");
-const {activeEdges, neighborhood, visibleGraph, createLayout, stepLayout, fitView} =
+const {activeEdges, neighborhood, visibleGraph, initialPositions, layoutKey, createLayout, stepLayout, fitView} =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 const node = (slug, values = {}) => ({slug, title: slug, tags: [], group: "topology", year: 2026,
   html_path: "", statement_count: 0, correction_count: 0, ...values});
 const edge = (source, target, values = {}) => ({source, target, tags: [], reading_paths: [], explicit: [], weight: 1, ...values});
 const options = {tags: true, paths: true, explicit: true, orphans: true};
+const overview = {...options, spacing: 100, paper: "", depth: 1};
+const cached = {layouts: {all: {a: [42, -15], b: [0, 8]}, citations: {a: [10, 11]}}};
+for (const filters of [{q: "距離"}, {tag: "位相", year: "2026"}, {group: "analysis"}, {orphans: false}]) {
+  const filtered = {...overview, ...filters};
+  assert.equal(layoutKey(filtered), layoutKey(overview));
+  const positions = initialPositions(cached, filtered);
+  assert.deepEqual(positions.get("a"), {x: 42, y: -15});
+  assert.deepEqual(positions.get("b"), {x: 0, y: 8});
+}
+for (const filters of [{paper: "a"}, {spacing: 130}, {paths: false}, {tags: false}, {explicit: false}]) {
+  const changed = {...overview, ...filters};
+  assert.notEqual(layoutKey(changed), layoutKey(overview));
+  assert.equal(initialPositions(cached, changed).size, 0);
+}
+assert.notEqual(layoutKey({...overview, citations: true}), layoutKey(overview));
+assert.deepEqual(initialPositions(cached, {...overview, citations: true}).get("a"), {x: 10, y: 11});
+assert.equal(initialPositions({}, overview).size, 0, "older public data may not contain positions");
 const data = {nodes: [node("a", {title: "ＡＢＣ 距離", tags: ["位相"], html_path: "html/index.html"}),
   node("b", {tags: ["位相"], statement_count: 2}), node("c", {group: "analysis", year: 2025}), node("d"), node("orphan")],
   edges: [edge("a", "b", {tags: ["位相"]}), edge("b", "c", {reading_paths: ["path"]}), edge("c", "d", {explicit: ["related"]})]};
